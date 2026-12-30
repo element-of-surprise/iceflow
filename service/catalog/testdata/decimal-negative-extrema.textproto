@@ -1,0 +1,9 @@
+from { table { table { namespace: "sales" name: "items" } } }
+filter { call {
+  function: FUNCTION_LESS
+  arguments { column { field_id: 2 } }
+  arguments { literal { type { decimal { precision: 38 scale: 4 } } decimal: "0" } }
+} }
+select { label: "total" expression { call { function: FUNCTION_COUNT } } }
+select { label: "minimum" expression { call { function: FUNCTION_MIN arguments { column { field_id: 2 } } } } }
+select { label: "maximum" expression { call { function: FUNCTION_MAX arguments { column { field_id: 2 } } } } }

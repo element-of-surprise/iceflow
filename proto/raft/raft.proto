@@ -1,0 +1,151 @@
+syntax = "proto3";
+
+package iceflow.raft;
+
+option go_package = "github.com/element-of-surprise/iceflow/proto/raft;raft";
+
+import "github.com/element-of-surprise/iceflow/proto/iceflow.proto";
+import "github.com/element-of-surprise/iceflow/proto/storage/storage.proto";
+
+// Version-one entries and snapshots of one cluster generation's Raft table
+// ownership state machine. They are private to service/cluster: never stored
+// in Blob, sent over RPC or accepted from a caller. Raft log entries and
+// snapshots are disposable local state, so no other reader exists.
+//
+// Every replica applies the same entry the same way, so readers accept any
+// valid protobuf encoding of a version-one message, then validate strictly:
+// version is 1, required fields and messages are present, the generation is
+// the replica's, unknown fields are rejected at every depth and the text forms
+// of proto/storage/storage.proto apply. A Ref's location is only required to
+// be nonempty. Table owner sets are strictly increasing by table UUID. An
+// encoded Command or Snapshot is at most 64 MiB and holds at most 100,000
+// message occurrences, 64 MiB of strings counted at each occurrence and
+// messages nested at most 16 deep.
+//
+// Catalog snapshots appear only as the projection that ownership relies on.
+// Their provenance, ancestry and authority are established before a Command is
+// proposed; the encoding proves none of them.
+
+// Status is the outcome of applying one Command, carried as the Raft result
+// value. A rejected Command changes nothing, and its result data is the
+// iceflow.ErrorDetail of the rejection. An applied one has no result data. Any
+// other value or data is a protocol failure.
+enum Status {
+  STATUS_UNSPECIFIED = 0;
+  STATUS_APPLIED = 1;
+  STATUS_REJECTED = 2;
+}
+
+// Command is one replicated ownership transition.
+message Command {
+  // Always 1.
+  uint32 version = 1;
+  // The generation whose ownership the command changes.
+  string generation_uuid = 2;
+  oneof operation {
+    ActivateGeneration activate_generation = 3;
+    Propose propose = 4;
+    ActivatePending activate_pending = 5;
+    RejectPending reject_pending = 6;
+  }
+}
+
+// ActivateGeneration activates ownership from the snapshot that activated the
+// generation.
+message ActivateGeneration {
+  Evidence snapshot = 1;
+}
+
+// Propose agrees on a pending ownership proposal.
+message Propose {
+  Proposal proposal = 1;
+}
+
+// ActivatePending activates the pending proposal from its committed
+// publication.
+message ActivatePending {
+  Proposal proposal = 1;
+  Evidence publication = 2;
+}
+
+// RejectPending discards the pending proposal after the terminal outcome of its
+// publication attempt proved that the publication never commits.
+message RejectPending {
+  Proposal proposal = 1;
+  oneof outcome {
+    Uncommitted uncommitted = 2;
+    Conflicted conflicted = 3;
+  }
+}
+
+// Uncommitted is a publication attempt that ended without committing.
+message Uncommitted {}
+
+// Conflicted is a publication attempt refused because another snapshot became
+// current.
+message Conflicted {
+  string current_snapshot_uuid = 1;
+}
+
+// Published identifies one catalog snapshot.
+message Published {
+  string snapshot_uuid = 1;
+  // Empty and unset only at sequence zero, for genesis.
+  string parent_snapshot_uuid = 2;
+  iceflow.storage.Ref parent = 3;
+  uint64 sequence = 4;
+  string generation_uuid = 5;
+  // The generation record.
+  iceflow.storage.Ref generation_proof = 6;
+}
+
+// TableOwner is one table's owner in the snapshot's generation.
+message TableOwner {
+  string table_uuid = 1;
+  iceflow.Owner owner = 2;
+}
+
+// Evidence is a catalog snapshot projected onto ownership: its identity and the
+// owner of every table it holds.
+message Evidence {
+  Published snapshot = 1;
+  // Set of owners by table UUID.
+  repeated TableOwner owners = 2;
+}
+
+// Proposal is an ownership change bound to the catalog snapshot it was planned
+// on.
+message Proposal {
+  // Positive.
+  uint64 revision = 1;
+  Evidence basis = 2;
+  // The basis's record, which its publication names as its parent.
+  iceflow.storage.Ref basis_record = 3;
+  // Nonempty set of the changed tables' next owners by table UUID.
+  repeated TableOwner next = 4;
+}
+
+// Snapshot is the complete replicated state of one generation's ownership.
+// All of the state is in the one required, length-delimited state field, which
+// the version precedes when written, so no proper prefix of a written Snapshot
+// decodes: a truncated state's length fails, and a missing state is rejected.
+message Snapshot {
+  // Always 1.
+  uint32 version = 1;
+  State state = 2;
+}
+
+// State is one generation's ownership.
+message State {
+  string generation_uuid = 1;
+  // The snapshot that last activated ownership and the active owners; unset
+  // while ownership is inactive. An activated empty catalog has no owners.
+  Evidence active = 2;
+  // The agreed proposal not yet activated, if any.
+  Proposal pending = 3;
+  // The highest proposal revision accepted, which never decreases.
+  uint64 revision = 4;
+  // The revision of the proposal whose publication activated the active
+  // ownership, or zero when the generation's activation did.
+  uint64 activated = 5;
+}

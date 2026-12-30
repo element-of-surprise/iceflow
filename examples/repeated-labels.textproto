@@ -1,0 +1,9 @@
+from { table { table { namespace: "sales" name: "items" } } }
+select { label: "label" expression { column { field_id: 2 } } }
+select { label: "rows" expression { call { function: FUNCTION_COUNT } } }
+group_by { column { name: "label" } }
+having { call {
+  function: FUNCTION_GREATER
+  arguments { call { function: FUNCTION_COUNT } }
+  arguments { literal { type { primitive: PRIMITIVE_TYPE_INT64 } integer: 1 } }
+} }

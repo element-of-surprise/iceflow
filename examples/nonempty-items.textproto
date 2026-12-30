@@ -1,0 +1,10 @@
+from { table { table { namespace: "sales" name: "items" } } }
+select {
+  label: "has_items"
+  expression { literal { type { primitive: PRIMITIVE_TYPE_BOOLEAN } boolean: true } }
+}
+having { call {
+  function: FUNCTION_GREATER
+  arguments { call { function: FUNCTION_COUNT } }
+  arguments { literal { type { primitive: PRIMITIVE_TYPE_INT64 } integer: 0 } }
+} }

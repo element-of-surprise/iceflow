@@ -1,0 +1,1008 @@
+syntax = "proto3";
+
+package iceflow.storage;
+
+option go_package = "github.com/element-of-surprise/iceflow/proto/storage;storage";
+
+import "google/protobuf/timestamp.proto";
+import "github.com/element-of-surprise/iceflow/proto/iceflow.proto";
+
+// Persisted format v1 for Iceflow-owned Blob objects. Every Iceflow-owned
+// runtime data or control object is exactly one *Record message or a
+// ResultPayload. Vendor objects keep their native formats (Iceberg metadata
+// JSON, Avro, Parquet and SSTables) and are only referenced here.
+//
+// Raw objects: an object's SHA-256 covers its exact stored bytes. Readers accept
+// any valid protobuf encoding of a version-one record, then validate strictly:
+// format_version is 1, required fields and messages are present, enum values
+// are known and specified, and unknown fields are rejected at every depth.
+// Readers never reserialize to verify a stored hash; retries reuse retained
+// bytes instead of re-encoding.
+//
+// Semantic digests: H_sem(kind, m) is SHA-256 over ASCII "iceflow/<kind>/1",
+// one NUL byte and CPB1(m), the canonical protobuf v1 encoding in DESIGN.md.
+// Only *Preimage messages and the projections they embed use it. Authorization
+// signatures cover the same construction over AuthorizationBody with the
+// domain "iceflow/authorization/1".
+//
+// Text forms: UUIDs are canonical lowercase non-nil UUID text; SHA-256 and
+// semantic digests are 64 lowercase hexadecimal characters; locations are
+// canonical az:// object locations; blob prefixes have a nonempty first
+// segment and one trailing slash, with internal empty segments preserved.
+// Times are UTC in years 0001 through 9999. Fields documented as positive are
+// nonzero. Repeated fields documented as sets are strictly increasing by their
+// documented key; other repeated fields keep their order. Records reuse public
+// iceflow messages; changing their meaning requires an explicit persisted
+// compatibility decision.
+
+// Ref names an immutable object by location and SHA-256 of its exact bytes.
+message Ref {
+  string location = 1;
+  string sha256 = 2;
+}
+
+// SnapshotRef names an immutable catalog snapshot.
+message SnapshotRef {
+  string snapshot_id = 1;
+  string location = 2;
+  string sha256 = 3;
+  // Zero only for genesis.
+  uint64 sequence = 4;
+}
+
+// Scope is the catalog's Azure account, container and configured prefix.
+message Scope {
+  string account = 1;
+  // A normal container name or the reserved $root or $web; account policy
+  // eligibility is checked separately.
+  string container = 2;
+  // Empty, or segments without a leading or trailing slash. Internal empty
+  // segments are preserved.
+  string prefix = 3;
+}
+
+// TableID binds a table name to its stable table UUID.
+message TableID {
+  iceflow.TableIdentifier table = 1;
+  string table_uuid = 2;
+}
+
+// ObjectRole classifies a referenced object.
+enum ObjectRole {
+  OBJECT_ROLE_UNSPECIFIED = 0;
+  OBJECT_ROLE_DATA = 1;
+  OBJECT_ROLE_ICEBERG_METADATA = 2;
+  OBJECT_ROLE_ICEBERG_MANIFEST = 3;
+  OBJECT_ROLE_ICEBERG_MANIFEST_LIST = 4;
+  OBJECT_ROLE_INDEX_MANIFEST = 5;
+  OBJECT_ROLE_INDEX_RUN = 6;
+  OBJECT_ROLE_RESULT = 7;
+  OBJECT_ROLE_CATALOG_SNAPSHOT = 8;
+}
+
+// Object names a written object with its exact length and role.
+message Object {
+  string location = 1;
+  string sha256 = 2;
+  uint64 byte_length = 3;
+  ObjectRole role = 4;
+}
+
+// ExecutionMode separates catalog publication from durable reads.
+enum ExecutionMode {
+  EXECUTION_MODE_UNSPECIFIED = 0;
+  EXECUTION_MODE_PUBLICATION = 1;
+  EXECUTION_MODE_READ_ONLY = 2;
+}
+
+// NamespaceGrant lets one principal create tables in a namespace.
+message NamespaceGrant {
+  string namespace = 1;
+  iceflow.Principal principal = 2;
+}
+
+// IndexDescriptor names one constraint index's current manifest.
+message IndexDescriptor {
+  string constraint_id = 1;
+  string manifest_location = 2;
+  string manifest_sha256 = 3;
+}
+
+// CatalogTable is one live table in a snapshot.
+message CatalogTable {
+  iceflow.TableIdentifier table = 1;
+  string table_uuid = 2;
+  // Vendor Iceberg metadata JSON and the SHA-256 of its exact bytes.
+  string metadata_location = 3;
+  string metadata_sha256 = 4;
+  iceflow.Owner owner = 5;
+  // Set keyed by principal, each with a specified permission.
+  repeated iceflow.Grant acl = 6;
+  // Sets keyed by (provider, tenant_id, subject_id).
+  repeated iceflow.Principal restore_grants = 7;
+  repeated iceflow.Principal reference_grants = 8;
+  // Set keyed by constraint ID. Validation requires resolved UUIDs, a
+  // nonempty name, one definition arm, and check predicates whose
+  // column references are row-local field IDs.
+  repeated iceflow.Constraint constraints = 9;
+  // Set keyed by constraint ID.
+  repeated IndexDescriptor constraint_indexes = 10;
+}
+
+// PointerBody is a normal pointer without its proposal-derived hashes; it is
+// the pointer projection in ProposalPreimage.
+message PointerBody {
+  string snapshot_id = 1;
+  string snapshot_location = 2;
+  // Positive.
+  uint64 sequence = 3;
+  string transaction_id = 4;
+  // Positive.
+  uint64 attempt_id = 5;
+  string request_digest = 6;
+  Ref generation_record = 7;
+}
+
+// PublishedPointer is a normal current pointer.
+message PublishedPointer {
+  PointerBody body = 1;
+  // SHA-256 of the exact stored snapshot bytes.
+  string snapshot_sha256 = 2;
+  // H_sem(catalog_proposal, ProposalPreimage).
+  string proposal_digest = 3;
+}
+
+// GenesisPointer is the sequence-zero pointer. It has no parent, transaction,
+// attempt, request or proposal.
+message GenesisPointer {
+  string snapshot_id = 1;
+  string snapshot_location = 2;
+  string snapshot_sha256 = 3;
+  Ref generation_record = 4;
+}
+
+// CurrentRecord is catalog/current.pb.
+message CurrentRecord {
+  uint32 format_version = 1;
+  oneof pointer {
+    GenesisPointer genesis = 2;
+    PublishedPointer published = 3;
+  }
+}
+
+// SnapshotBody is a normal snapshot without proposal_digest; it is the
+// snapshot projection in ProposalPreimage.
+message SnapshotBody {
+  string snapshot_id = 1;
+  string parent_snapshot_id = 2;
+  string parent_snapshot_location = 3;
+  string parent_snapshot_sha256 = 4;
+  // Positive.
+  uint64 sequence = 5;
+  google.protobuf.Timestamp committed_at = 6;
+  string transaction_id = 7;
+  // Positive.
+  uint64 attempt_id = 8;
+  string request_digest = 9;
+  string cluster_generation = 10;
+  Ref generation_record = 11;
+  // Set keyed by (namespace, principal).
+  repeated NamespaceGrant namespace_create_grants = 12;
+  // Set keyed by (namespace, name); table UUIDs are distinct.
+  repeated CatalogTable tables = 13;
+}
+
+// PublishedSnapshot is a normal immutable snapshot.
+message PublishedSnapshot {
+  SnapshotBody body = 1;
+  // H_sem(catalog_proposal, ProposalPreimage).
+  string proposal_digest = 2;
+}
+
+// GenesisSnapshot is the empty sequence-zero snapshot. It has no parent,
+// transaction, grants or tables by construction.
+message GenesisSnapshot {
+  string snapshot_id = 1;
+  google.protobuf.Timestamp committed_at = 2;
+  string cluster_generation = 3;
+  Ref generation_record = 4;
+  Ref genesis_validation = 5;
+}
+
+// SnapshotRecord is catalog/snapshots/<snapshot-id>.pb.
+message SnapshotRecord {
+  uint32 format_version = 1;
+  oneof snapshot {
+    GenesisSnapshot genesis = 2;
+    PublishedSnapshot published = 3;
+  }
+}
+
+// IdentityRecord is transactions/<transaction-id>/identity.pb.
+message IdentityRecord {
+  uint32 format_version = 1;
+  // H_sem(transaction_identity, TransactionIdentityPreimage).
+  string transaction_id = 2;
+  Scope catalog = 3;
+  iceflow.Principal principal = 4;
+  // Exact nonempty key; never trimmed or normalized.
+  string idempotency_key = 5;
+  // Fully qualified RPC or internal request kind K.
+  string request_kind = 6;
+  // H_sem(request, RequestPreimage).
+  string request_digest = 7;
+  ExecutionMode execution_mode = 8;
+  google.protobuf.Timestamp requested_deadline = 9;
+  google.protobuf.Timestamp admitted_deadline = 10;
+  google.protobuf.Timestamp created_at = 11;
+}
+
+// AttemptPhase is an attempt's lifecycle phase.
+enum AttemptPhase {
+  ATTEMPT_PHASE_UNSPECIFIED = 0;
+  ATTEMPT_PHASE_ADMITTING = 1;
+  ATTEMPT_PHASE_NEW = 2;
+  ATTEMPT_PHASE_EXECUTING = 3;
+  ATTEMPT_PHASE_PREPARED = 4;
+  ATTEMPT_PHASE_COMMITTING = 5;
+  ATTEMPT_PHASE_STOPPING = 6;
+  ATTEMPT_PHASE_RESOLVING = 7;
+  ATTEMPT_PHASE_TERMINAL = 8;
+}
+
+// AttemptOutcome is an attempt's pending or terminal outcome.
+enum AttemptOutcome {
+  ATTEMPT_OUTCOME_UNSPECIFIED = 0;
+  ATTEMPT_OUTCOME_PENDING = 1;
+  ATTEMPT_OUTCOME_INDETERMINATE = 2;
+  ATTEMPT_OUTCOME_COMMITTED = 3;
+  ATTEMPT_OUTCOME_DEFINITIVELY_UNCOMMITTED = 4;
+  ATTEMPT_OUTCOME_CONFLICTED = 5;
+  ATTEMPT_OUTCOME_READ_COMPLETE = 6;
+  ATTEMPT_OUTCOME_READ_FAILED = 7;
+  ATTEMPT_OUTCOME_ADMISSION_FAILED = 8;
+}
+
+// AttemptExecution binds an admitted attempt to its intent and registration.
+message AttemptExecution {
+  Ref intent = 1;
+  string registration_id = 2;
+  string base_etag = 3;
+}
+
+// PublicationCapability is a prepared proposal and the publication lease that
+// may install it. Its fields are present together.
+message PublicationCapability {
+  Ref proposal = 1;
+  string proposal_digest = 2;
+  string publication_lease_id = 3;
+}
+
+// AttemptResult is a committed or read result object and its expiry.
+message AttemptResult {
+  Ref result = 1;
+  google.protobuf.Timestamp expires_at = 2;
+}
+
+// CommitAck is evidence of this attempt's successful pointer install.
+message CommitAck {
+  string publication_lease_id = 1;
+  string pointer_etag = 2;
+  // SHA-256 of the exact pointer bytes installed.
+  string pointer_sha256 = 3;
+  SnapshotRef snapshot = 4;
+  google.protobuf.Timestamp sent_at = 5;
+  google.protobuf.Timestamp received_at = 6;
+  google.protobuf.Timestamp server_time = 7;
+}
+
+// FenceEvidence retains an observed pointer after fencing a lease.
+message FenceEvidence {
+  string lease_id = 1;
+  string pointer_etag = 2;
+  // Exact nonempty observed bytes; a valid CurrentRecord when checked.
+  bytes pointer_bytes = 3;
+  // SHA-256 of pointer_bytes.
+  string pointer_sha256 = 4;
+  // Nonempty verified ancestry from the observed snapshot, with strictly
+  // decreasing sequence.
+  repeated SnapshotRef ancestry = 5;
+  google.protobuf.Timestamp observed_at = 6;
+}
+
+// ReadCompletion is evidence of a completed durable read.
+message ReadCompletion {
+  string registration_id = 1;
+  string incarnation = 2;
+  SnapshotRef root_snapshot = 3;
+  uint64 registry_revision = 4;
+  google.protobuf.Timestamp completed_at = 5;
+}
+
+// ReadStop is evidence that a failed durable read joined and stopped its I/O.
+// It may precede registration closure and is not a publication fence.
+message ReadStop {
+  string registration_id = 1;
+  string incarnation = 2;
+  uint64 registry_revision = 3;
+  google.protobuf.Timestamp stopped_at = 4;
+}
+
+// AttemptStatus is one attempt's durable state. It matches exactly one row;
+// evidence not listed for the row is absent:
+//
+//   phase/outcome                       may_publish   evidence
+//   admitting/pending                   false         none
+//   new|executing/pending               false         execution
+//   prepared|committing/pending (P)     true          execution, capability
+//   stopping|resolving/pending          = capability  execution, optional capability (P)
+//   stopping|resolving/indeterminate (P) true         execution, capability
+//   terminal/committed (P)              false         execution, capability, result,
+//                                                     exactly one of commit_ack or fence_evidence
+//   terminal/definitively_uncommitted (P) false       execution, fence_evidence, reason,
+//                                                     optional retained capability
+//   terminal/conflicted (P)             false         execution, fence_evidence,
+//                                                     optional retained capability
+//   terminal/read_complete (R)          false         execution, result, read_completion
+//   terminal/read_failed (R)            false         execution, reason, read_stop
+//   terminal/admission_failed           false         reason
+//
+// (P) is publication mode only and (R) is read-only mode only.
+message AttemptStatus {
+  // Positive.
+  uint64 attempt_id = 1;
+  AttemptPhase phase = 2;
+  AttemptOutcome outcome = 3;
+  bool may_publish = 4;
+  google.protobuf.Timestamp updated_at = 5;
+  AttemptExecution execution = 6;
+  PublicationCapability capability = 7;
+  AttemptResult result = 8;
+  CommitAck commit_ack = 9;
+  FenceEvidence fence_evidence = 10;
+  iceflow.ErrorDetail reason = 11;
+  ReadCompletion read_completion = 12;
+  ReadStop read_stop = 13;
+}
+
+// StatusRecord is the mutable transactions/<transaction-id>/status.pb.
+message StatusRecord {
+  uint32 format_version = 1;
+  string transaction_id = 2;
+  string request_digest = 3;
+  ExecutionMode execution_mode = 4;
+  uint64 revision = 5;
+  // Present exactly when one attempt is nonterminal, naming that attempt.
+  optional uint64 active_attempt = 6;
+  // Strictly increasing attempt IDs; empty in an initial status.
+  repeated AttemptStatus attempts = 7;
+}
+
+// DefinitionDigest binds an effective table UUID to its constraint set digest
+// in the prospective final constraint graph, computed from the same table UUID
+// and sorted definition pairs as ConstraintGraphPreimage. An empty constraint
+// set still has its real digest. The intent base snapshot and request digest
+// bind initial and transient DDL.
+message DefinitionDigest {
+  string table_uuid = 1;
+  // H_sem(constraint_set, ConstraintSetPreimage).
+  string sha256 = 2;
+}
+
+// IntentRecord is transactions/<transaction-id>/attempts/<n>/intent.pb.
+message IntentRecord {
+  uint32 format_version = 1;
+  string transaction_id = 2;
+  // Positive.
+  uint64 attempt_id = 3;
+  string request_digest = 4;
+  ExecutionMode execution_mode = 5;
+  Ref identity = 6;
+  SnapshotRef base = 7;
+  string base_etag = 8;
+  string base_pointer_sha256 = 9;
+  string registration_id = 10;
+  string registration_incarnation = 11;
+  Ref root_manifest = 12;
+  // Required for publication; absent for read-only attempts.
+  optional string reservation_ticket_id = 13;
+  // Sets keyed by table UUID; read-only attempts have an empty write set.
+  repeated TableID effective_reads = 14;
+  repeated TableID effective_writes = 15;
+  string constraint_graph_sha256 = 16;
+  // Set keyed by table UUID.
+  repeated DefinitionDigest definition_digests = 17;
+  // Nonempty set in byte order; read-only attempts have exactly their
+  // attempt-control prefix.
+  repeated string output_prefixes = 18;
+  google.protobuf.Timestamp absolute_deadline = 19;
+  google.protobuf.Timestamp created_at = 20;
+}
+
+// UploadIntentRecord is
+// transactions/<transaction-id>/attempts/<n>/uploads/<location-sha256>.pb,
+// named by the SHA-256 of the UTF-8 object location.
+message UploadIntentRecord {
+  uint32 format_version = 1;
+  string transaction_id = 2;
+  // Positive.
+  uint64 attempt_id = 3;
+  Object object = 4;
+}
+
+// InventoryRecord is transactions/<transaction-id>/attempts/<n>/objects.pb.
+message InventoryRecord {
+  uint32 format_version = 1;
+  string transaction_id = 2;
+  // Positive.
+  uint64 attempt_id = 3;
+  // Set keyed by location; roles exclude result and catalog_snapshot.
+  repeated Object objects = 4;
+}
+
+// ValidationState is a receipt's validation result.
+enum ValidationState {
+  VALIDATION_STATE_UNSPECIFIED = 0;
+  VALIDATION_STATE_VALID = 1;
+}
+
+// ValidationMode is the validation a receipt covers.
+enum ValidationMode {
+  VALIDATION_MODE_UNSPECIFIED = 0;
+  VALIDATION_MODE_DATA = 1;
+  VALIDATION_MODE_CONTROL = 2;
+  VALIDATION_MODE_INDEX = 3;
+  VALIDATION_MODE_GENESIS = 4;
+}
+
+// TableState is one table's validated state.
+message TableState {
+  string table_uuid = 1;
+  Ref metadata = 2;
+  string constraints_sha256 = 3;
+  string index_descriptors_sha256 = 4;
+}
+
+// ValidatedTable has at least one image; an absent image denotes create or
+// drop, not an empty table.
+message ValidatedTable {
+  string table_uuid = 1;
+  TableState before = 2;
+  TableState after = 3;
+}
+
+// ValidationRecord is
+// transactions/<transaction-id>/attempts/<n>/validation.pb.
+message ValidationRecord {
+  uint32 format_version = 1;
+  // Always 1.
+  uint32 validator_version = 2;
+  // Always valid.
+  ValidationState state = 3;
+  // Data, control or index; never genesis.
+  ValidationMode mode = 4;
+  string transaction_id = 5;
+  // Positive.
+  uint64 attempt_id = 6;
+  string request_digest = 7;
+  SnapshotRef base = 8;
+  // H_sem(table_state, TableStatePreimage) values.
+  string base_table_state_sha256 = 9;
+  string final_table_state_sha256 = 10;
+  // H_sem(constraint_graph, ConstraintGraphPreimage).
+  string constraint_graph_sha256 = 11;
+  // Sets keyed by table UUID.
+  repeated TableID effective_reads = 12;
+  repeated TableID effective_writes = 13;
+  repeated ValidatedTable validated_tables = 14;
+  google.protobuf.Timestamp validated_at = 15;
+}
+
+// ProposalPreimage is hashed as H_sem(catalog_proposal, ProposalPreimage).
+message ProposalPreimage {
+  uint32 format_version = 1;
+  SnapshotBody snapshot = 2;
+  PointerBody pointer = 3;
+  Ref result = 4;
+  Ref validation = 5;
+  string publication_lease_id = 6;
+}
+
+// ProposalRecord is transactions/<transaction-id>/attempts/<n>/proposal.pb.
+// snapshot_sha256 is the SHA-256 of the exact bytes of the complete encoded
+// SnapshotRecord envelope holding PublishedSnapshot{preimage.snapshot,
+// proposal_digest}, not of the nested PublishedSnapshot alone. pointer_bytes are the exact encoded
+// CurrentRecord holding PublishedPointer{preimage.pointer, snapshot_sha256,
+// proposal_digest}; every install or retry writes them unchanged. Checks
+// compare decoded bodies with the projections and hash raw bytes; re-encoding a
+// projection need not reproduce stored bytes.
+message ProposalRecord {
+  uint32 format_version = 1;
+  string transaction_id = 2;
+  // Positive.
+  uint64 attempt_id = 3;
+  string request_digest = 4;
+  string base_etag = 5;
+  Ref intent = 6;
+  Ref inventory = 7;
+  string registration_id = 8;
+  string reservation_ticket_id = 9;
+  ProposalPreimage preimage = 10;
+  string proposal_digest = 11;
+  string snapshot_sha256 = 12;
+  // Nonempty.
+  bytes pointer_bytes = 13;
+}
+
+// RegistrationKind distinguishes lifetime registrations.
+enum RegistrationKind {
+  REGISTRATION_KIND_UNSPECIFIED = 0;
+  REGISTRATION_KIND_READER = 1;
+  REGISTRATION_KIND_WRITER = 2;
+  REGISTRATION_KIND_RESULT = 3;
+}
+
+// RegistrationState is a registration's lifecycle state.
+enum RegistrationState {
+  REGISTRATION_STATE_UNSPECIFIED = 0;
+  REGISTRATION_STATE_LIVE = 1;
+  REGISTRATION_STATE_CLOSING = 2;
+  REGISTRATION_STATE_CLOSED = 3;
+}
+
+// RegistrationAttempt binds a registration to one transaction attempt.
+message RegistrationAttempt {
+  string transaction_id = 1;
+  // Positive.
+  uint64 attempt_id = 2;
+  // Present for writer and durable read registrations; absent for result
+  // registrations.
+  Ref intent = 3;
+}
+
+// Registration protects a root snapshot and output prefixes. Writers have an
+// attempt with intent; durable reads are readers with an attempt and intent;
+// ordinary cursors are readers without an attempt; result lookups have an
+// attempt without intent. With an intent, output_prefixes is nonempty and
+// protects at least the attempt-control prefix; otherwise it is empty.
+message Registration {
+  string id = 1;
+  string incarnation = 2;
+  RegistrationKind kind = 3;
+  RegistrationState state = 4;
+  SnapshotRef root_snapshot = 5;
+  Ref root_manifest = 6;
+  // Set in byte order.
+  repeated string output_prefixes = 7;
+  google.protobuf.Timestamp expires_at = 8;
+  google.protobuf.Timestamp absolute_deadline = 9;
+  RegistrationAttempt attempt = 10;
+}
+
+// Reservation is the publication-lane reservation; its attempt is active.
+message Reservation {
+  string ticket_id = 1;
+  string holder_incarnation = 2;
+  string lane_lease_id = 3;
+  string transaction_id = 4;
+  // Positive.
+  uint64 attempt_id = 5;
+  google.protobuf.Timestamp expires_at = 6;
+  google.protobuf.Timestamp hard_deadline = 7;
+}
+
+// SweepState is a sweep plan's state.
+enum SweepState {
+  SWEEP_STATE_UNSPECIFIED = 0;
+  SWEEP_STATE_SEALED = 1;
+  SWEEP_STATE_COMPLETE = 2;
+}
+
+// SweepReference retains a sweep plan; completion never removes it.
+message SweepReference {
+  string sweep_id = 1;
+  string plan_location = 2;
+  string plan_sha256 = 3;
+  SweepState state = 4;
+}
+
+// LifetimesRecord is the mutable control/lifetimes.pb registry.
+message LifetimesRecord {
+  uint32 format_version = 1;
+  uint64 revision = 2;
+  // Set keyed by (id, incarnation).
+  repeated Registration registrations = 3;
+  // Absent when no publication reservation is held.
+  Reservation reservation = 4;
+  // Set keyed by plan location.
+  repeated SweepReference sweeps = 5;
+}
+
+// RootsRecord is control/roots/<sha256>.pb.
+message RootsRecord {
+  uint32 format_version = 1;
+  // Set keyed by snapshot ID.
+  repeated SnapshotRef snapshots = 2;
+  // Set keyed by location.
+  repeated Object objects = 3;
+  // Set in byte order.
+  repeated string output_prefixes = 4;
+}
+
+// GenesisOrigin marks a catalog's first authorization or generation.
+message GenesisOrigin {}
+
+// AuthorizationPredecessor names the replaced generation and the snapshot
+// that activated it.
+message AuthorizationPredecessor {
+  string generation = 1;
+  SnapshotRef activation_snapshot = 2;
+}
+
+// AuthorizationBody is the unsigned versioned authorization projection. A
+// signature's detached payload is ASCII "iceflow/authorization/1", one NUL
+// byte and CPB1(AuthorizationBody).
+message AuthorizationBody {
+  uint32 format_version = 1;
+  string authorization_id = 2;
+  oneof origin {
+    GenesisOrigin genesis = 3;
+    AuthorizationPredecessor recovery = 4;
+  }
+  Scope catalog = 5;
+  string target_generation = 6;
+  // H_sem(member_set, MemberSetPreimage).
+  string member_set_sha256 = 7;
+  iceflow.Principal issued_by = 8;
+  google.protobuf.Timestamp issued_at = 9;
+  google.protobuf.Timestamp not_before = 10;
+  google.protobuf.Timestamp expires_at = 11;
+  // Exact nonempty reason.
+  string reason = 12;
+}
+
+// AuthorizationRecord is control/genesis/<authorization-id>.pb or
+// control/recovery/<authorization-id>.pb.
+message AuthorizationRecord {
+  uint32 format_version = 1;
+  AuthorizationBody body = 2;
+  // Detached compact JWS: base64url protected header, empty payload segment
+  // and base64url signature. The header is the JWS standard's JSON and follows
+  // the trusted-policy alg and kid rules. Genesis and recovery records both
+  // require a signature unless trusted deployment policy has proved the Azure
+  // permission boundary sufficient for this scope and account mode; missing,
+  // unconfigured or unproven policy fails closed. A record cannot relax that
+  // policy.
+  optional string signature = 3;
+}
+
+// GenerationPredecessor names the replaced generation, its activation
+// snapshot and its generation record.
+message GenerationPredecessor {
+  string generation = 1;
+  SnapshotRef activation_snapshot = 2;
+  Ref generation_record = 3;
+}
+
+// Member is one authorized voter.
+message Member {
+  string node_id = 1;
+  string process_incarnation = 2;
+  // Positive.
+  uint64 replica_id = 3;
+  string endpoint = 4;
+  string raft_endpoint = 5;
+  // Positive.
+  uint32 weight = 6;
+}
+
+// TableAssignment assigns one table to an owner.
+message TableAssignment {
+  TableID table = 1;
+  iceflow.Owner owner = 2;
+}
+
+// GenerationRecord is the content-addressed proposal
+// control/generations/<generation>/<sha256>.pb. Only the record referenced
+// by the catalog activates.
+message GenerationRecord {
+  uint32 format_version = 1;
+  string generation = 2;
+  oneof origin {
+    // Genesis has no assignments.
+    GenesisOrigin genesis = 3;
+    GenerationPredecessor recovery = 4;
+  }
+  Ref authorization = 5;
+  // H_sem(member_set, MemberSetPreimage) over members.
+  string member_set_sha256 = 6;
+  // Nonempty set keyed by replica ID.
+  repeated Member members = 7;
+  // Set keyed by table (namespace, name).
+  repeated TableAssignment assignments = 8;
+  google.protobuf.Timestamp created_at = 9;
+}
+
+// GenesisValidationRecord is the content-addressed receipt
+// control/genesis/receipts/<sha256>.pb. It has no transaction, attempt, base
+// or future snapshot hash.
+message GenesisValidationRecord {
+  uint32 format_version = 1;
+  // Always 1.
+  uint32 validator_version = 2;
+  // Always valid.
+  ValidationState state = 3;
+  // Always genesis.
+  ValidationMode mode = 4;
+  Ref generation_record = 5;
+  // Digests of the empty table state and constraint graph.
+  string final_table_state_sha256 = 6;
+  string constraint_graph_sha256 = 7;
+  google.protobuf.Timestamp validated_at = 8;
+}
+
+// CandidateReason is why an object is a deletion candidate.
+enum CandidateReason {
+  CANDIDATE_REASON_UNSPECIFIED = 0;
+  CANDIDATE_REASON_UNREFERENCED = 1;
+  CANDIDATE_REASON_RESULT_EXPIRED = 2;
+}
+
+// Candidate is an eligible object. Catalog, control and evidence objects are
+// never candidates; result_expired candidates have role result.
+message Candidate {
+  // Role is never catalog_snapshot.
+  Object object = 1;
+  // Nonempty.
+  string etag = 2;
+  CandidateReason reason = 3;
+}
+
+// CandidatesRecord is maintenance/candidates/<sha256>.pb.
+message CandidatesRecord {
+  uint32 format_version = 1;
+  // Set keyed by object location.
+  repeated Candidate candidates = 2;
+}
+
+// SweepRecord is maintenance/sweeps/<sweep-id>.pb.
+message SweepRecord {
+  uint32 format_version = 1;
+  string sweep_id = 2;
+  SnapshotRef freeze_snapshot = 3;
+  uint64 freeze_sequence = 4;
+  uint64 registry_revision = 5;
+  google.protobuf.Timestamp frozen_at = 6;
+  Ref roots_manifest = 7;
+  Ref candidates_manifest = 8;
+}
+
+// KeyCollation is an index key collation.
+enum KeyCollation {
+  KEY_COLLATION_UNSPECIFIED = 0;
+  KEY_COLLATION_BINARY = 1;
+}
+
+// KeyNullPolicy is an index's null-key policy.
+enum KeyNullPolicy {
+  KEY_NULL_POLICY_UNSPECIFIED = 0;
+  KEY_NULL_POLICY_REJECT = 1;
+  KEY_NULL_POLICY_OMIT = 2;
+}
+
+// KeyField is one ordered index key field.
+message KeyField {
+  // Positive row-local field ID.
+  int32 field_id = 1;
+  // A key type allowed by the index key gate.
+  iceflow.DataType type = 2;
+  bool required = 3;
+}
+
+// KeySchema is an index key schema with significant field order.
+message KeySchema {
+  // Nonempty, with distinct field IDs.
+  repeated KeyField fields = 1;
+  KeyCollation collation = 2;
+  KeyNullPolicy null_policy = 3;
+  // Always 1.
+  uint32 semantics_version = 4;
+}
+
+// IndexRun is one immutable SSTable run. Bounds and counts are untrusted
+// until the complete run is verified and decoded.
+message IndexRun {
+  string location = 1;
+  string sha256 = 2;
+  uint64 byte_length = 3;
+  // Positive.
+  uint64 entries = 4;
+  bytes minimum_key = 5;
+  bytes maximum_key = 6;
+}
+
+// EmptyDataSnapshot marks an index over a table without a data snapshot.
+message EmptyDataSnapshot {}
+
+// IndexManifestState is an index manifest's state.
+enum IndexManifestState {
+  INDEX_MANIFEST_STATE_UNSPECIFIED = 0;
+  INDEX_MANIFEST_STATE_COMPLETE = 1;
+}
+
+// IndexManifestRecord is
+// tables/.../indexes/<constraint-id>/<manifest-id>.pb.
+message IndexManifestRecord {
+  uint32 format_version = 1;
+  string table_uuid = 2;
+  string constraint_id = 3;
+  // H_sem(constraint_definition, ConstraintDefinitionPreimage).
+  string definition_sha256 = 4;
+  Ref metadata = 5;
+  oneof data_snapshot {
+    EmptyDataSnapshot empty = 6;
+    // Iceberg snapshot ID; every int64 value is representable.
+    int64 snapshot_id = 7;
+  }
+  KeySchema key_schema = 8;
+  // H_sem(key_schema, KeySchemaPreimage).
+  string key_schema_sha256 = 9;
+  // Positive; unimplemented codecs are rejected, never guessed.
+  uint32 codec_version = 10;
+  // Always complete.
+  IndexManifestState state = 11;
+  // Oldest-to-newest precedence; an empty complete index may have none.
+  repeated IndexRun runs = 12;
+}
+
+// TransactionIdentityPreimage derives a transaction ID as
+// H_sem(transaction_identity, TransactionIdentityPreimage).
+message TransactionIdentityPreimage {
+  uint32 format_version = 1;
+  Scope catalog = 2;
+  iceflow.Principal principal = 3;
+  // Exact nonempty idempotency key.
+  string idempotency_key = 4;
+}
+
+// RequestPreimage derives a request digest as H_sem(request, RequestPreimage).
+message RequestPreimage {
+  uint32 format_version = 1;
+  // Exact request kind K.
+  string request_kind = 2;
+  // CPB1 bytes of the validated normalized request, excluding only the
+  // identity, transport and routing fields listed in DESIGN.md.
+  bytes normalized_request = 3;
+}
+
+// MemberSetPreimage derives H_sem(member_set, MemberSetPreimage).
+message MemberSetPreimage {
+  uint32 format_version = 1;
+  // Nonempty set keyed by replica ID.
+  repeated Member members = 2;
+}
+
+// ConstraintDefinitionPreimage derives
+// H_sem(constraint_definition, ConstraintDefinitionPreimage). It includes the
+// constraint UUID, definition and deferral fields but not the display name, so
+// a rename alone keeps this digest although snapshot and request digests
+// change.
+message ConstraintDefinitionPreimage {
+  uint32 format_version = 1;
+  string table_uuid = 2;
+  string constraint_id = 3;
+  bool deferrable = 4;
+  bool initially_deferred = 5;
+  oneof definition {
+    iceflow.NotNullConstraint not_null = 6;
+    iceflow.CheckConstraint check = 7;
+    iceflow.KeyConstraint unique = 8;
+    iceflow.KeyConstraint primary_key = 9;
+    iceflow.ForeignKeyConstraint foreign_key = 10;
+  }
+}
+
+// ConstraintDigest binds a constraint ID to its definition digest.
+message ConstraintDigest {
+  string constraint_id = 1;
+  // H_sem(constraint_definition, ConstraintDefinitionPreimage).
+  string definition_sha256 = 2;
+}
+
+// ConstraintSetPreimage derives H_sem(constraint_set, ConstraintSetPreimage)
+// for one table.
+message ConstraintSetPreimage {
+  uint32 format_version = 1;
+  string table_uuid = 2;
+  // Set keyed by constraint ID.
+  repeated ConstraintDigest constraints = 3;
+}
+
+// TableConstraintSet binds a table UUID to its constraint set digest.
+message TableConstraintSet {
+  string table_uuid = 1;
+  // H_sem(constraint_set, ConstraintSetPreimage).
+  string constraint_set_sha256 = 2;
+}
+
+// ConstraintGraphPreimage derives
+// H_sem(constraint_graph, ConstraintGraphPreimage).
+message ConstraintGraphPreimage {
+  uint32 format_version = 1;
+  // Set keyed by table UUID.
+  repeated TableConstraintSet tables = 2;
+}
+
+// IndexDescriptorsPreimage derives
+// H_sem(index_descriptors, IndexDescriptorsPreimage) for one table.
+message IndexDescriptorsPreimage {
+  uint32 format_version = 1;
+  string table_uuid = 2;
+  // Set keyed by constraint ID.
+  repeated IndexDescriptor indexes = 3;
+}
+
+// TableStatePreimage derives H_sem(table_state, TableStatePreimage).
+message TableStatePreimage {
+  uint32 format_version = 1;
+  // Set keyed by table UUID; empty for an empty catalog.
+  repeated TableState tables = 2;
+}
+
+// KeySchemaPreimage derives H_sem(key_schema, KeySchemaPreimage).
+message KeySchemaPreimage {
+  uint32 format_version = 1;
+  KeySchema key_schema = 2;
+}
+
+// ResultPayload is transactions/<transaction-id>/attempts/<n>/result.pb, the
+// raw protobuf result of a committed publication or completed read. Its
+// SHA-256 covers the exact stored bytes; it never embeds an outcome, final
+// snapshot or proposal. Scalar.temporal keeps the units documented in the
+// public contract. Readers reject other format versions and unknown fields.
+message ResultPayload {
+  // Always 1.
+  uint32 format_version = 1;
+  string transaction_id = 2;
+  // Positive.
+  uint64 attempt_id = 3;
+  string request_digest = 4;
+  // Ordered result batches; empty for a result without batches.
+  repeated iceflow.Batch results = 5;
+}
+
+// FixtureScope says what a fixture demonstrates.
+enum FixtureScope {
+  FIXTURE_SCOPE_UNSPECIFIED = 0;
+  // Part of the coherent genesis-to-publication graph whose references and
+  // hashes are checked together.
+  FIXTURE_SCOPE_GRAPH = 1;
+  // A standalone structural example that proves no live history.
+  FIXTURE_SCOPE_EXAMPLE = 2;
+}
+
+// FixtureEntry describes one checked-in fixture file.
+message FixtureEntry {
+  // Path relative to the manifest directory.
+  string file = 1;
+  // Fully qualified message name, such as iceflow.storage.SnapshotRecord.
+  string message_name = 2;
+  // SHA-256 of the exact file bytes.
+  string sha256 = 3;
+  oneof location {
+    // Immutable Blob location these bytes represent.
+    string immutable_location = 4;
+    // Mutable Blob location of which these bytes are one revision.
+    string mutable_location = 5;
+  }
+  FixtureScope scope = 6;
+  string note = 7;
+}
+
+// FixtureManifest is test tooling that inventories persisted-format fixtures.
+// It is not a Blob record and has no runtime location.
+message FixtureManifest {
+  uint32 format_version = 1;
+  // Set keyed by file.
+  repeated FixtureEntry entries = 2;
+}

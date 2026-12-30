@@ -1,0 +1,5 @@
+from { table { table { namespace: "sales" name: "items" } } }
+select { label: "label" expression { column { field_id: 2 } } }
+select { label: "units" expression { call { function: FUNCTION_SUM arguments { column { name: "units" } } } } }
+group_by { column { field_id: 2 } }
+order_by { expression { column { field_id: 2 } } direction: DIRECTION_ASCENDING nulls: NULL_ORDER_FIRST }

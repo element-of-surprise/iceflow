@@ -1,0 +1,9 @@
+from { table { table { namespace: "sales" name: "items" } } }
+select {
+  label: "tenths"
+  expression { literal { type { primitive: PRIMITIVE_TYPE_FLOAT32 } float32_bits: 0x3dcccccd } }
+}
+select {
+  label: "signed_zero"
+  expression { literal { type { primitive: PRIMITIVE_TYPE_FLOAT64 } float64_bits: 0x8000000000000000 } }
+}

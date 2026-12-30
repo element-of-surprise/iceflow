@@ -1,0 +1,2 @@
+fields { id: 1 name: "single" type { primitive: PRIMITIVE_TYPE_FLOAT32 } }
+fields { id: 2 name: "wide" type { primitive: PRIMITIVE_TYPE_FLOAT64 } }

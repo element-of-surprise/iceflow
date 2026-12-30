@@ -1,0 +1,14 @@
+from { table { table { namespace: "sales" name: "items" } } }
+select { label: "surviving_id" expression { column { field_id: 1 } } }
+select {
+  label: "bytes"
+  expression { literal { type { primitive: PRIMITIVE_TYPE_BINARY } binary: "\377\000\200" } }
+}
+select {
+  label: "empty"
+  expression { literal { type { primitive: PRIMITIVE_TYPE_BINARY } binary: "" } }
+}
+select {
+  label: "missing"
+  expression { literal { type { primitive: PRIMITIVE_TYPE_BINARY } null {} } }
+}

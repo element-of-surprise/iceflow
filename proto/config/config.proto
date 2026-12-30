@@ -1,0 +1,333 @@
+syntax = "proto3";
+
+package iceflow.config;
+
+option go_package = "github.com/element-of-surprise/iceflow/proto/config;config";
+
+import "google/protobuf/duration.proto";
+import "github.com/element-of-surprise/iceflow/proto/iceflow.proto";
+import "github.com/element-of-surprise/iceflow/proto/storage/storage.proto";
+
+// Deployment configuration format v1. config.Load reads one manifest file and
+// the three separately owned component files it references. Each file is one
+// binary ConfigurationRecord; there is no JSON, textproto or environment form,
+// include or merge.
+//
+// Loading reads at most 64 KiB of manifest and 4 MiB per component; these are
+// parser bounds, not budget defaults. A component's SHA-256 is verified over
+// its exact bytes before decoding. Validation is strict: format_version is 1,
+// the body is the expected variant, strings are valid UTF-8, and unknown
+// fields and unknown enum values are rejected at every depth. Reused iceflow
+// and storage messages keep their persisted validation rules.
+//
+// Nothing is defaulted. Unless documented otherwise, every field is required:
+// strings are nonempty, messages are present, enums are not UNSPECIFIED,
+// limits are positive and repeated fields are nonempty sets without duplicate
+// identities. Byte quantities are bytes. Unsigned counts must fit their Go int
+// destination unless noted. Durations must be valid and fit a positive
+// time.Duration. Paths contain no NUL byte and are not trimmed. UUIDs and
+// SHA-256 digests use the storage.proto text forms.
+//
+// Configuration is read once at startup; changes require a restart. It is not
+// runtime authority: bootstrap members never replace an active generation and
+// trust roots grant no recovery authority by themselves.
+
+// ConfigurationRecord is the content of every configuration file. The path
+// given to config.Load holds a manifest; each manifest reference holds the
+// variant it names.
+message ConfigurationRecord {
+  // Exactly 1.
+  uint32 format_version = 1;
+  oneof body {
+    Manifest manifest = 2;
+    Node node = 3;
+    Security security = 4;
+    Resources resources = 5;
+  }
+}
+
+// Manifest names the three components, which are distinct files. Operators
+// publish components before atomically replacing the manifest; a racing or
+// incomplete update fails loading rather than mixing configuration versions.
+message Manifest {
+  ComponentRef node = 1;
+  ComponentRef security = 2;
+  ComponentRef resources = 3;
+}
+
+// ComponentRef names one component file.
+message ComponentRef {
+  // Relative to the manifest's directory and resolved inside it; absolute
+  // paths and escapes through .. or symlinks are invalid.
+  string path = 1;
+  // SHA-256 of the file's exact bytes.
+  string sha256 = 2;
+}
+
+// CredentialMode selects how the process obtains its Azure credential.
+enum CredentialMode {
+  CREDENTIAL_MODE_UNSPECIFIED = 0;
+  // Explicit opt-in that delegates credential selection to the standard Azure
+  // SDK default credential chain and its own normal inputs.
+  CREDENTIAL_MODE_DEFAULT_CHAIN = 1;
+  // Managed identity only, with no chain fallback.
+  CREDENTIAL_MODE_MANAGED_IDENTITY = 2;
+}
+
+// Node is a per-process launch artifact: this process's storage scope,
+// credential selection, listeners, disposable root and member descriptions.
+// Before each launch the launcher or provisioner writes a node component whose
+// local member has a fresh process_incarnation and replica_id, then
+// republishes the manifest; security and resources components may be reused.
+message Node {
+  // Absolute https Blob service URL with a host and without user information,
+  // a query (including a SAS) or a fragment. Plain http is invalid because
+  // every credential mode sends a bearer token to this endpoint.
+  string account_url = 1;
+  // iceflow.storage.Scope container rules.
+  string container = 2;
+  // iceflow.storage.Scope prefix rules; may be empty.
+  string prefix = 3;
+  // Must be empty in DEFAULT_CHAIN mode. In MANAGED_IDENTITY mode, empty
+  // selects the system-assigned identity and a canonical non-nil UUID selects
+  // the user-assigned identity with that client ID. A configured ID is never
+  // forced into the default chain by modifying the process environment.
+  string managed_identity_client_id = 4;
+  // gRPC listen addresses (host:port); a wildcard host binds every interface.
+  string public_listener = 5;
+  string admin_listener = 6;
+  // Disposable root. A relative path resolves against this file's directory.
+  // A config.WithTemporaryRoot override replaces it before validation; a
+  // relative override resolves against the process working directory.
+  // Loading never creates the root.
+  string temporary_root = 7;
+  // This process's candidate member. endpoint is the advertised owner/cursor
+  // address, never public_listener; endpoint and raft_endpoint name a
+  // non-wildcard host and a nonzero port. Loading checks form only: it cannot
+  // establish historical freshness or grant membership, which runtime quorum
+  // and Blob checks enforce. When joining an existing generation, local need
+  // not appear in bootstrap_members.
+  iceflow.storage.Member local = 8;
+  // Exact bootstrap voters for an empty catalog's genesis; never authority to
+  // replace an active generation. Node IDs, process incarnations, replica IDs,
+  // endpoints and Raft endpoints are each unique.
+  repeated iceflow.storage.Member bootstrap_members = 9;
+  // UNSPECIFIED is rejected; there is no implicit credential mode.
+  CredentialMode credential_mode = 10;
+}
+
+// Security holds TLS references, accepted issuers, cluster administrators and
+// recovery trust roots. Relative paths resolve against this file's directory;
+// absolute paths are permitted. Referenced files keep their native formats.
+message Security {
+  // Server certificate chain and its private key; both required.
+  string certificate_file = 1;
+  string private_key_file = 2;
+  // Optional CA bundle. Empty selects server-authenticated TLS; otherwise
+  // client certificates are required and verified in addition to bearer
+  // authentication, never as an authentication fallback.
+  string client_ca_file = 3;
+  // At least one; (tenant_id, url, audience) triples are unique.
+  repeated Issuer issuers = 4;
+  // At least one. This cluster-administrator allowlist must be identical on
+  // every instance, which loading cannot check; delegated grants live in the
+  // catalog.
+  repeated iceflow.Principal administrators = 5;
+  // Trust roots that verify signed genesis and recovery authorizations.
+  // Unique; may be empty, in which case authority checks that require a
+  // signature fail closed. Each file holds exactly one header-free PUBLIC KEY
+  // PEM block of an Ed25519 SubjectPublicKeyInfo and only whitespace around
+  // it. A signature names its key by the lowercase hexadecimal SHA-256 of
+  // that DER encoding and must use the JWS algorithm EdDSA.
+  repeated string recovery_trust_roots = 6;
+}
+
+// Issuer is one accepted Entra token issuer.
+message Issuer {
+  // Canonical tenant UUID.
+  string tenant_id = 1;
+  // Exact accepted iss claim.
+  string url = 2;
+  // Exact accepted aud claim.
+  string audience = 3;
+  // HTTPS OpenID Connect discovery document, without credentials, query or
+  // fragment. Empty means url, less one trailing slash, followed by
+  // "/.well-known/openid-configuration", which is right for v2.0 issuers.
+  // A v1.0 or sovereign-cloud issuer whose metadata is elsewhere names it
+  // here. The document's issuer must equal url.
+  string discovery_url = 4;
+}
+
+// Resources holds every explicit resource, concurrency, timeout, lifetime,
+// retention, index and temporary-storage limit.
+message Resources {
+  EngineLimits engine = 1;
+  CompilerLimits compiler = 2;
+  IntegrityLimits integrity = 3;
+  CacheLimits cache = 4;
+  CursorLimits cursors = 5;
+  LifetimeLimits lifetimes = 6;
+  Retention retention = 7;
+  TransactionLimits transactions = 8;
+  IndexLimits index = 9;
+  TemporaryStorage temporary_storage = 10;
+  uint64 query_concurrency = 11;
+  uint64 upload_concurrency = 12;
+  google.protobuf.Duration fetch_timeout = 13;
+  // Caps one logical Blob Store.Put end to end, including SDK subrequests and
+  // any retries the write protocol permits, for immutable uploads and
+  // conditional pointer writes. An earlier caller deadline wins. It does not
+  // change lease-operation timeouts, authorize new retries, or make expiry
+  // proof that an ambiguous write aborted.
+  google.protobuf.Duration upload_timeout = 14;
+  google.protobuf.Duration resolution_timeout = 15;
+  google.protobuf.Duration maintenance_interval = 16;
+  // Trusted deployment assertions about the Blob server's clock and this
+  // host's monotonic clock; see ClockLimits.
+  ClockLimits clock = 17;
+}
+
+// ClockLimits declares the bounds the catalog's server clock policy relies on.
+// lifetimes.expiry_uncertainty supplies the policy's largest usable radius.
+// Every field is required and nothing is defaulted. These are trusted
+// deployment assertions that the operator must establish for the Azure Blob
+// endpoint and the host: loading checks their presence and intrinsic
+// consistency only. It measures no clock, and a declaration is not evidence
+// that the server or host behaves as declared.
+message ClockLimits {
+  // Must be present and nonnegative. Bounds how far the server's Date header
+  // clock may be from the server time that leases and conditional requests
+  // use, in either direction. Zero is a meaningful bound. It may not exceed
+  // lifetimes.expiry_uncertainty, and a one-second Date quantum plus twice
+  // this value must fit below twice that uncertainty.
+  google.protobuf.Duration server_time_error = 1;
+  // Must be present and below 1,000,000. Bounds the local monotonic clock's
+  // rate against server time in parts per million. Zero is a meaningful
+  // bound; omission is invalid, not another spelling of zero.
+  optional uint32 max_rate_error_ppm = 2;
+  // Positive. The most server time that may elapse after a Date sample's
+  // receipt before its interval is stale.
+  google.protobuf.Duration max_sample_age = 3;
+  // Must be true: the deployment asserts that the host is not suspended while
+  // Iceflow runs, because the local monotonic clock may stop counting during a
+  // suspension and the rate bound would then not hold. False, the zero value,
+  // is invalid rather than a request for any weaker policy.
+  bool host_suspension_disabled = 4;
+}
+
+// EngineLimits configures engine.Limits.
+message EngineLimits {
+  int64 memory_bytes = 1;
+  // Query spill; a single-operation disk ceiling.
+  int64 spill_bytes = 2;
+  uint64 threads = 3;
+  uint64 page_rows = 4;
+  int64 page_bytes = 5;
+}
+
+// CompilerLimits configures compile.Limits.
+message CompilerLimits {
+  uint64 depth = 1;
+  uint64 nodes = 2;
+}
+
+// IntegrityLimits configures integrity.Limits.
+message IntegrityLimits {
+  uint64 constraints = 1;
+  uint64 dependencies = 2;
+  uint64 cascade_depth = 3;
+  // Positive; its Go destination is uint64.
+  uint64 cascade_rows = 4;
+  int64 cascade_bytes = 5;
+  // Explicit scan-fallback budget.
+  int64 scan_bytes = 6;
+}
+
+// CacheLimits bounds the per-instance immutable-object cache.
+message CacheLimits {
+  int64 memory_bytes = 1;
+  // Must be present. Zero disables the optional disk tier and a positive value
+  // is its ceiling; omission is invalid, not another spelling of disabled.
+  optional int64 disk_bytes = 2;
+  uint64 handles = 3;
+  uint64 flights = 4;
+  uint64 waiters = 5;
+  // Positive count of cached objects, resident, retired or being filled; it
+  // is independent of handles.
+  uint64 entries = 6;
+}
+
+// CursorLimits configures query.Limits.
+message CursorLimits {
+  // per_principal must not exceed per_instance.
+  uint64 per_principal = 1;
+  uint64 per_instance = 2;
+  // Per page.
+  uint64 rows = 3;
+  int64 bytes = 4;
+  // idle must not exceed lifetime, the absolute cursor deadline.
+  google.protobuf.Duration idle = 5;
+  google.protobuf.Duration lifetime = 6;
+  google.protobuf.Duration close_timeout = 7;
+}
+
+// LifetimeLimits bounds reader/writer registrations and publication.
+message LifetimeLimits {
+  uint64 readers = 1;
+  uint64 writers = 2;
+  uint64 publication_queue = 3;
+  google.protobuf.Duration expiry_uncertainty = 4;
+  google.protobuf.Duration paired_section = 5;
+  google.protobuf.Duration hard_deadline = 6;
+  google.protobuf.Duration publication_wait = 7;
+  // Distinct Blob lease-acquisition IDs this process's Blob client may ever
+  // dispatch; IDs are retired permanently, never evicted or reused.
+  uint64 lease_acquisitions = 8;
+}
+
+// Retention is the data, result, orphan, Iceberg and control retention policy.
+message Retention {
+  // Historical table data (time travel).
+  google.protobuf.Duration history = 1;
+  google.protobuf.Duration result_payload = 2;
+  google.protobuf.Duration orphan_grace = 3;
+  // Iceberg snapshot expiration age and minimum retained count.
+  google.protobuf.Duration iceberg_age = 4;
+  uint64 iceberg_count = 5;
+  // Capacity for permanently retained control evidence.
+  int64 control_bytes = 6;
+}
+
+// TransactionLimits configures transaction.Limits.
+message TransactionLimits {
+  uint64 operations = 1;
+  int64 request_bytes = 2;
+  uint64 result_rows = 3;
+  int64 result_bytes = 4;
+  // Transaction staging; a single-operation disk ceiling.
+  int64 staging_bytes = 5;
+  google.protobuf.Duration deadline = 6;
+}
+
+// IndexLimits bounds index runs and keys.
+message IndexLimits {
+  int64 run_bytes = 1;
+  uint64 runs = 2;
+  int64 key_bytes = 3;
+  // Positive Go uint32 naming a codec this build implements.
+  uint32 codec_version = 4;
+}
+
+// TemporaryStorage is the disposable-disk policy passed to every owner under
+// the temporary root. Usable capacity is total_bytes - headroom_bytes. As an
+// intrinsic feasibility check, engine spill, transaction staging, a nonzero
+// cache disk tier and raft_bytes must each fit within it; they are separate
+// ceilings, not a partition. Shared use is enforced only by the runtime
+// reservation ledger and validated by the combined-disk load-test gate.
+message TemporaryStorage {
+  int64 total_bytes = 1;
+  // Never reserved; less than total_bytes.
+  int64 headroom_bytes = 2;
+  // Dragonboat WAL and snapshot ceiling.
+  int64 raft_bytes = 3;
+}

@@ -1,0 +1,2 @@
+fields { id: 1 name: "payload" type { fixed_bytes: 16 } }
+fields { id: 2 name: "id" type { primitive: PRIMITIVE_TYPE_UUID } }

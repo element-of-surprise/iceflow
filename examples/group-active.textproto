@@ -1,0 +1,5 @@
+from { table { table { namespace: "sales" name: "items" } } }
+group_by { column { field_id: 3 } }
+select { label: "active" expression { column { field_id: 3 } } }
+select { label: "rows" expression { call { function: FUNCTION_COUNT } } }
+order_by { expression { column { field_id: 3 } } direction: DIRECTION_ASCENDING nulls: NULL_ORDER_FIRST }

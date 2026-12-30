@@ -1,0 +1,8 @@
+select {
+  label: "message"
+  expression { literal { type { primitive: PRIMITIVE_TYPE_STRING } text: "Iceflow is running a typed projection." } }
+}
+select {
+  label: "answer"
+  expression { literal { type { primitive: PRIMITIVE_TYPE_INT32 } integer: 42 } }
+}

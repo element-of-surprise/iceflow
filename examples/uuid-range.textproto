@@ -1,0 +1,9 @@
+from { table { table { namespace: "sales" name: "items" } } }
+filter { call {
+  function: FUNCTION_GREATER_EQUAL
+  arguments { column { field_id: 3 } }
+  arguments { literal { type { primitive: PRIMITIVE_TYPE_UUID } uuid: "\x80\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01" } }
+} }
+select { label: "first" expression { call { function: FUNCTION_MIN arguments { column { field_id: 3 } } } } }
+select { label: "last" expression { call { function: FUNCTION_MAX arguments { column { field_id: 3 } } } } }
+select { label: "count" expression { call { function: FUNCTION_COUNT } } }

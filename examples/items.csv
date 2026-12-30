@@ -1,0 +1,6 @@
+item_id,label,active,units
+-7,"",false,100
+42,\N,\N,\N
+42,blue,true,2147483647
+9007199254740993,blue,true,2147483647
+0,\\N,false,-20

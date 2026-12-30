@@ -1,0 +1,12 @@
+from { table { table { namespace: "sales" name: "items" } } }
+select { label: "item_id" expression { column { name: "item_id" } } }
+select {
+  label: "label"
+  expression { call {
+    function: FUNCTION_COALESCE
+    arguments { column { name: "label" } }
+    arguments { literal { type { primitive: PRIMITIVE_TYPE_STRING } text: "(unlabeled)" } }
+  } }
+}
+order_by { expression { column { field_id: 1 } } direction: DIRECTION_ASCENDING nulls: NULL_ORDER_FIRST }
+order_by { expression { column { field_id: 2 } } direction: DIRECTION_ASCENDING nulls: NULL_ORDER_FIRST }

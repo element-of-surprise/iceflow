@@ -1,0 +1,313 @@
+Opt-in dispatch codec trial only; apply to bufme d638a6e1e2c531107106465c15beb403005f6235.
+Upstream bufme is distributed under the MIT license (Copyright (c) 2022 John Doak).
+Apply inside the extracted module, which retains its original LICENSE.
+
+diff --git a/bufme.go b/bufme.go
+index 827c55011c47049f6638c162bc3d9b9d025fe8f1..1115e97c3004a2b861a61c7a900864e50a6b9e17 100644
+--- a/bufme.go
++++ b/bufme.go
+@@ -30,8 +30,9 @@ const (
+ )
+ 
+ var (
+-	debug = flag.Bool("debug", false, "Turns on debugging")
+-	grpc  = flag.Bool("grpc", false, "Generates gRPC code instead of using VTPROTO")
++	debug   = flag.Bool("debug", false, "Turns on debugging")
++	grpc    = flag.Bool("grpc", false, "Generates gRPC code instead of using VTPROTO")
++	offline = flag.Bool("offline", false, "Generate one import-free schema containing messages and no services using pinned local plugins")
+ )
+ 
+ var (
+@@ -83,8 +84,8 @@ var repos []string
+ 
+ var config file
+ 
+-// init reads our configuration file and then reads in our repos under root.
+-func init() {
++// configure reads our configuration file and then reads in our repos under root.
++func configure() {
+ 	var err error
+ 	config, err = findConfig()
+ 	if err != nil {
+@@ -105,6 +106,7 @@ func init() {
+ }
+ 
+ func main() {
++	configure()
+ 	flag.Parse()
+ 
+ 	path, err := os.Getwd()
+@@ -134,6 +136,15 @@ func main() {
+ 	if len(protoFiles) != 1 {
+ 		panic("you must have exactly 1 .proto file")
+ 	}
++	if *offline {
++		if *grpc {
++			log.Fatal("-offline does not support -grpc")
++		}
++		if err := offlineGenerate(config.Root, path, protoFiles[0]); err != nil {
++			log.Fatal(err)
++		}
++		return
++	}
+ 
+ 	ctx, cancel := context.WithCancel(context.Background())
+ 	defer cancel()
+diff --git a/offline.go b/offline.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..d552523bcbb1bc256cce8d684811e0c662709b8e
+--- /dev/null
++++ b/offline.go
+@@ -0,0 +1,235 @@
++//go:build go1.18
++// +build go1.18
++
++package main
++
++import (
++	"debug/buildinfo"
++	"encoding/json"
++	"fmt"
++	"os"
++	"os/exec"
++	"path/filepath"
++	"strings"
++)
++
++// offlinePlugin describes the executable identity and module checksum required by the offline template.
++type offlinePlugin struct {
++	command, pkg, module, version, sum string
++	opts                               []string
++}
++
++// offlineTools pins the local equivalents of the normal VT generator and its two remote companion plugins.
++func offlineTools() []offlinePlugin {
++	const gw = "github.com/grpc-ecosystem/grpc-gateway/v2"
++	paths := []string{"paths=source_relative"}
++	return []offlinePlugin{
++		{"protoc-gen-go", "google.golang.org/protobuf/cmd/protoc-gen-go", "google.golang.org/protobuf", "v1.36.10", "h1:AYd7cD/uASjIL6Q9LiTjz8JLcrh/88q5UObnmY3aOOE=", paths},
++		{"protoc-gen-go-vtproto", "github.com/planetscale/vtprotobuf/cmd/protoc-gen-go-vtproto", "github.com/planetscale/vtprotobuf", "v0.6.0", "h1:nBeETjudeJ5ZgBHUz1fVHvbqUKnYOXNhsIEabROxmNA=", paths},
++		{"protoc-gen-grpc-gateway", gw + "/protoc-gen-grpc-gateway", gw, "v2.24.0", "h1:TmHmbvxPmaegwhDubVz0lICL0J5Ka2vwTzhoePEXsGE=", []string{"paths=source_relative", "generate_unbound_methods=true"}},
++		{"protoc-gen-openapiv2", gw + "/protoc-gen-openapiv2", gw, "v2.16.2", "h1:dygLcbEBA+t/P7ck6a8AkXv6juQ4cK0RHBoh32jxhHM=", nil},
++	}
++}
++
++// offlineTemplate resolves trusted installed Go tools once to absolute paths. Build information is a
++// reproducibility check, not authentication of the operator's PATH or a sandbox for arbitrary plugins.
++func offlineTemplate() ([]byte, error) {
++	type plugin struct {
++		Local string   `json:"local"`
++		Out   string   `json:"out"`
++		Opt   []string `json:"opt,omitempty"`
++	}
++	var plugins []plugin
++	for _, spec := range offlineTools() {
++		p, err := exec.LookPath(spec.command)
++		if err != nil {
++			return nil, err
++		}
++		if !filepath.IsAbs(p) {
++			return nil, fmt.Errorf("need an absolute path for %s", spec.command)
++		}
++		info, err := buildinfo.ReadFile(p)
++		if err != nil {
++			return nil, err
++		}
++		if info.Path != spec.pkg || info.Main.Path != spec.module || info.Main.Version != spec.version || info.Main.Sum != spec.sum || info.Main.Replace != nil {
++			return nil, fmt.Errorf("%s must be built from %s at %s (%s)", p, spec.pkg, spec.version, spec.sum)
++		}
++		plugins = append(plugins, plugin{p, ".", spec.opts})
++	}
++	return json.Marshal(struct {
++		Version string   `json:"version"`
++		Plugins []plugin `json:"plugins"`
++	}{"v2", plugins})
++}
++
++// offlineGenerate isolates a single input under its original module-relative source name. It runs Buf with
++// no module dependencies or remote plugins, checks the complete output inventory before copying any file,
++// and never writes an imported schema's outputs. A failed filesystem copy is not an atomic publication.
++func offlineGenerate(root, dir, file string) (err error) {
++	source, err := filepath.Rel(root, filepath.Join(dir, file))
++	if err != nil {
++		return err
++	}
++	if source == ".." || strings.HasPrefix(source, ".."+string(filepath.Separator)) || filepath.IsAbs(source) {
++		return fmt.Errorf("source outside configured root: %s", source)
++	}
++	template, err := offlineTemplate()
++	if err != nil {
++		return err
++	}
++	buf, err := exec.LookPath("buf")
++	if err != nil {
++		return err
++	}
++	if !filepath.IsAbs(buf) {
++		return fmt.Errorf("need an absolute path to buf")
++	}
++	version, err := exec.Command(buf, "--version").Output()
++	if err != nil {
++		return err
++	}
++	if strings.TrimSpace(string(version)) != "1.53.0" {
++		return fmt.Errorf("offline generation requires Buf 1.53.0")
++	}
++	work, err := os.MkdirTemp("", "bufme-offline-")
++	if err != nil {
++		return err
++	}
++	defer func() {
++		if cleanup := os.RemoveAll(work); cleanup != nil {
++			if err == nil {
++				err = cleanup
++			} else {
++				err = fmt.Errorf("%w (temporary cleanup: %v)", err, cleanup)
++			}
++		}
++	}()
++	input := filepath.Join(work, "input")
++	staged := filepath.Join(input, source)
++	if err := os.MkdirAll(filepath.Dir(staged), 0700); err != nil {
++		return err
++	}
++	raw, err := os.ReadFile(filepath.Join(dir, file))
++	if err != nil {
++		return err
++	}
++	if err := os.WriteFile(staged, raw, 0600); err != nil {
++		return err
++	}
++	const cfg = `{"version":"v2","modules":[{"path":"."}]}`
++	command := func(args ...string) *exec.Cmd {
++		cmd := exec.Command(buf, args...)
++		cmd.Dir = input
++		cmd.Env = append(os.Environ(), "BUF_CACHE_DIR="+filepath.Join(work, "cache"))
++		return cmd
++	}
++	meta, err := command("build", ".", "--config", cfg, "--exclude-imports", "--exclude-source-info", "-o", "-#format=json").Output()
++	if err != nil {
++		if exit, ok := err.(*exec.ExitError); ok {
++			return fmt.Errorf("offline input: %w: %s", err, exit.Stderr)
++		}
++		return err
++	}
++	var image struct {
++		File []struct {
++			Name                 string
++			Dependency           []string
++			Service, MessageType []json.RawMessage
++		}
++	}
++	if err := json.Unmarshal(meta, &image); err != nil {
++		return err
++	}
++	if len(image.File) != 1 || image.File[0].Name != filepath.ToSlash(source) || len(image.File[0].Dependency) != 0 ||
++		len(image.File[0].Service) != 0 || len(image.File[0].MessageType) == 0 {
++		return fmt.Errorf("offline generation requires exactly one import-free schema with messages and no services")
++	}
++	out := filepath.Join(work, "out")
++	run := command("generate", ".", "--config", cfg, "--template", string(template), "-o", out)
++	if output, err := run.CombinedOutput(); err != nil {
++		return fmt.Errorf("offline buf generate: %w: %s", err, output)
++	}
++	base := strings.TrimSuffix(file, ".proto")
++	names := []string{base + ".pb.go", base + "_vtproto.pb.go", base + ".swagger.json"}
++	files := map[string][]byte{}
++	for _, name := range names {
++		path := filepath.Join(out, filepath.Dir(source), name)
++		b, err := os.ReadFile(path)
++		if err != nil {
++			return err
++		}
++		files[path] = b
++	}
++	if err := filepath.WalkDir(out, func(p string, d os.DirEntry, err error) error {
++		if err != nil {
++			return err
++		}
++		if _, ok := files[p]; !d.IsDir() && !ok {
++			return fmt.Errorf("unexpected generated file %s (offline mode only supports service-free schemas)", p)
++		}
++		return nil
++	}); err != nil {
++		return err
++	}
++	return installOutputs(dir, out, filepath.Dir(source), names, files)
++}
++
++// installOutputs refuses unknown generated companions, stages every replacement before renaming any, and
++// never truncates an existing inode. The caller owns an otherwise stationary directory. Renames across several
++// names are not atomic; process death may leave a temporary directory or a partially replaced set.
++func installOutputs(dir, out, sub string, names []string, files map[string][]byte) (err error) {
++	list, err := os.ReadDir(dir)
++	if err != nil {
++		return err
++	}
++	for _, entry := range list {
++		n := entry.Name()
++		if !strings.HasSuffix(n, "pb.go") && !strings.HasSuffix(n, "gw.go") && !strings.HasSuffix(n, "swagger.json") {
++			continue
++		}
++		if _, ok := files[filepath.Join(out, sub, n)]; !ok {
++			return fmt.Errorf("unexpected existing generated companion %s", n)
++		}
++	}
++	stage, err := os.MkdirTemp(dir, ".bufme-output-")
++	if err != nil {
++		return err
++	}
++	defer func() {
++		if cleanup := os.RemoveAll(stage); cleanup != nil {
++			if err == nil {
++				err = cleanup
++			} else {
++				err = fmt.Errorf("%w (output cleanup: %v)", err, cleanup)
++			}
++		}
++	}()
++	for _, name := range names {
++		info, err := os.Lstat(filepath.Join(dir, name))
++		if err != nil && !os.IsNotExist(err) {
++			return err
++		}
++		if err == nil && !info.Mode().IsRegular() {
++			return fmt.Errorf("refusing nonregular output %s", name)
++		}
++		if info != nil && info.Mode().Perm()&0222 == 0 {
++			return fmt.Errorf("refusing read-only output %s", name)
++		}
++		path := filepath.Join(stage, name)
++		if err := os.WriteFile(path, files[filepath.Join(out, sub, name)], 0660); err != nil {
++			return err
++		}
++		if info != nil {
++			if err := os.Chmod(path, info.Mode().Perm()); err != nil {
++				return err
++			}
++		}
++	}
++	for _, name := range names {
++		if err := os.Rename(filepath.Join(stage, name), filepath.Join(dir, name)); err != nil {
++			return err
++		}
++	}
++	return nil
++}
+diff --git a/offline_legacy.go b/offline_legacy.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..734edeb895e0c7cffba5e79606c0dff22d42b8c3
+--- /dev/null
++++ b/offline_legacy.go
+@@ -0,0 +1,11 @@
++//go:build !go1.18
++// +build !go1.18
++
++package main
++
++import "fmt"
++
++// offlineGenerate cannot check local plugin provenance on toolchains without debug/buildinfo.ReadFile.
++func offlineGenerate(root, dir, file string) error {
++	return fmt.Errorf("-offline requires bufme built with Go 1.18 or newer")
++}

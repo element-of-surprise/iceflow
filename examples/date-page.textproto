@@ -1,0 +1,4 @@
+from { table { table { namespace: "sales" name: "items" } } }
+select { label: "observed" expression { column { field_id: 1 } } }
+order_by { expression { column { field_id: 1 } } direction: DIRECTION_ASCENDING nulls: NULL_ORDER_FIRST }
+limit: 4

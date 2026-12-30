@@ -1,0 +1,5 @@
+from { table { table { namespace: "sales" name: "items" } } }
+select { label: "wall" expression { literal { type { primitive: PRIMITIVE_TYPE_TIMESTAMP } temporal: -1 } } }
+select { label: "instant" expression { literal { type { primitive: PRIMITIVE_TYPE_TIMESTAMPTZ } temporal: -1 } } }
+select { label: "missing" expression { literal { type { primitive: PRIMITIVE_TYPE_TIMESTAMPTZ } null {} } } }
+limit: 1

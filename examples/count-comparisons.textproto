@@ -1,0 +1,24 @@
+from { table { table { namespace: "sales" name: "items" } } }
+select { label: "rows" expression { call { function: FUNCTION_COUNT } } }
+select {
+  label: "total_comparisons"
+  expression { call {
+    function: FUNCTION_COUNT
+    arguments { call {
+      function: FUNCTION_EQUAL
+      arguments { call { function: FUNCTION_IS_NULL arguments { column { field_id: 2 } } } }
+      arguments { call { function: FUNCTION_IS_NULL arguments { column { field_id: 1 } } } }
+    } }
+  } }
+}
+select {
+  label: "nullable_comparisons"
+  expression { call {
+    function: FUNCTION_COUNT
+    arguments { call {
+      function: FUNCTION_EQUAL
+      arguments { call { function: FUNCTION_IS_NULL arguments { column { field_id: 2 } } } }
+      arguments { column { field_id: 3 } }
+    } }
+  } }
+}

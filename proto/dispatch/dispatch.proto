@@ -1,0 +1,238 @@
+syntax = "proto3";
+
+package iceflow.dispatch;
+option go_package = "github.com/element-of-surprise/iceflow/proto/dispatch;dispatch";
+
+// IdentitySlot is provider-private, outside the catalog namespace. Provision it
+// once with isolated capacity, bound to one permanent identity's canonical URI.
+// Never delete, reset, reuse or provision overlapping capacity for a slot.
+message IdentitySlot {
+  uint32 format_version = 1;
+  string destination = 2;
+  int64 capacity = 3;
+  // Absent only before enrollment. Presence binds the one allowed physical
+  // create (If-None-Match: *, no lease). Body length is its exact byte charge.
+  IdentityCreate create = 4;
+  // Set only after reading the destination and verifying its complete body.
+  // This is observation of desired state, not an acknowledgement of our send.
+  bool observed = 5;
+  // Azure account is not part of Iceflow's az://container/name spelling.
+  string account = 6;
+  // An enrolled initial status create spends exactly body.size bytes of
+  // create.completion_bytes, not additional capacity. Its destination is
+  // status.pb beside the observed identity, If-None-Match: *, without a lease.
+  InitialStatusCreate status = 7;
+  // Exact initial bytes were observed at least once, not necessarily still current.
+  // This same transition retires only the unused completion reservation. Both
+  // observed body lengths remain charged; completion_bytes is historical.
+  bool status_observed = 8;
+}
+
+message InitialStatusCreate {
+  string operation_id = 1;
+  bytes body = 2;
+  bytes sha256 = 3;
+}
+
+message IdentityCreate {
+  string operation_id = 1;
+  bytes body = 2;
+  bytes sha256 = 3;
+  int64 completion_bytes = 4;
+}
+
+// ScopeCells is a provider-private, pre-provisioned pool exclusively assigned to
+// identity initialization in one catalog scope. Entries are ordered by transaction
+// digest and never removed. Do not seed another pool with overlapping funding.
+message ScopeCells {
+  uint32 format_version = 1;
+  string account = 2;
+  string container = 3;
+  string prefix = 4;
+  int64 capacity = 5;
+  repeated CellAllocation allocations = 6;
+  // Optional tighter bounds on unfinalized grants. Each such cell reserves
+  // one possible pending create and its whole grant as a byte envelope. Both
+  // fields must be present together. Without them the ordinary allocation
+  // count and capacity ceilings already bound these envelopes.
+  optional uint32 pending_operations = 7;
+  optional int64 pending_bytes = 8;
+  // Immutable cursor and first-read manifests, strictly digest ordered and
+  // never deleted. A first read may subsequently enroll its own intent.
+  repeated CursorRoots cursor_roots = 9;
+  // Standalone cursor registrations, ordered by their globally unique registration ID.
+  repeated CursorLease cursors = 10;
+}
+
+// CursorLease enrolls a conditional lifetime-registry insertion. It is not a
+// read permit. Provider recovery never replays the registry mutation.
+message CursorLease {
+  string registration_id = 1;
+  string incarnation = 2;
+  string operation_id = 3;
+  string if_match = 4;
+  string gate_lease_id = 5;
+  bytes prior_body = 6;
+  bytes body = 7;
+  bytes sha256 = 8;
+  bool observed = 9;
+  CursorRelease release = 10;
+  // Ordered durable receipts for funded expiry updates. Never discard
+  // an operation ID or infer that an unconfirmed replacement did not apply.
+  repeated CursorRenewal renewals = 11;
+  // Logical retained-growth funding dedicated to expiry and revision encoding
+  // changes during renewals. Absent on older, size-preserving enrollments.
+  int64 renewal_grant = 12;
+}
+
+// CursorRenewal binds one successor to its predecessor and original condition.
+// Restoring the previous expiry and revision must reproduce the predecessor hash.
+message CursorRenewal {
+  string operation_id = 1;
+  string if_match = 2;
+  string gate_lease_id = 3;
+  bytes body = 4;
+  bytes sha256 = 5;
+  bytes prior_sha256 = 6;
+  bool observed = 7;
+  // Absent on size-preserving replacements; otherwise the exact original length.
+  int64 prior_size = 8;
+}
+
+// CursorRelease retains exact replacement bytes; reinserting the original
+// registration into this successor reconstructs the predecessor. No lease is replayed.
+message CursorRelease {
+  string operation_id = 1;
+  string if_match = 2;
+  string gate_lease_id = 3;
+  bytes body = 4;
+  bytes sha256 = 5;
+  bytes prior_sha256 = 6;
+  int64 prior_size = 7;
+  bool observed = 8;
+}
+
+// CursorRoots enrolls one exact content-addressed, create-only roots manifest.
+// It grants no read authority and is not a live registration.
+message CursorRoots {
+  string operation_id = 1;
+  bytes sha256 = 2;
+  bytes body = 3;
+  bool observed = 4;
+  // Empty for standalone cursors. Otherwise the first attempt of this
+  // transaction owns the manifest's one canonical attempt output prefix.
+  string transaction = 5;
+  // Only a confirmed first-read manifest can enroll an intent create.
+  ReadCreate intent = 6;
+  // Only an admitted first read may enroll its exact result upload declaration,
+  // and only its observed declaration may enroll those matching result bytes.
+  ReadCreate upload = 7;
+  ReadCreate result = 8;
+  // Nonempty only for a zero-table-output first DrainMember attempt. This
+  // binds its immutable work to a ticket without authorizing publication.
+  string ticket_id = 9;
+}
+
+// ReadCreate retains one immutable create in the transaction's canonical
+// attempt directory. Its enclosing field determines its only permitted name.
+message ReadCreate {
+  string operation_id = 1;
+  bytes body = 2;
+  bytes sha256 = 3;
+  bool observed = 4;
+}
+
+message CellAllocation {
+  string transaction = 1;
+  int64 capacity = 2;
+  // Zero until the permanently completed cell has been verified. Positive
+  // thereafter: the two original body lengths still charged to this pool.
+  // Capacity stays the original grant; this is a balance, not a refund delta.
+  int64 final_charge = 3;
+  // Enrolled once, only after initialization was settled. Its original
+  // If-Match condition and payload never change. Never replay the replacement.
+  FirstAttemptBegin first_attempt = 4;
+}
+
+// FirstAttemptBegin replaces the initial status with the first admitting
+// attempt. The destination is the transaction's status.pb in this scope;
+// there is no lease. The completion reservation is the attempt policy's
+// fixed 64 MiB. This is not a lane or publication capability.
+message FirstAttemptBegin {
+  string operation_id = 1;
+  string if_match = 2;
+  bytes body = 3;
+  bytes sha256 = 4;
+  int64 prior_size = 5;
+  bytes prior_sha256 = 6;
+  // Once true, the exact replacement was observed under a different ETag.
+  // It need not be current and need not have been written by this sender.
+  bool observed = 7;
+  // Backed terminal status. A read-complete outcome additionally requires
+  // the exact observed result. This field was originally admission failure only.
+  AttemptTerminal terminal = 8;
+  // If followed by an admission failure it must have been observed first.
+  // Never resend on recovery.
+  RegistryReservation reservation = 9;
+  // Exact first durable read ADMITTING -> NEW status. The registration and
+  // its immutable intent must already be observed. Never a publication path.
+  ReadAdmission read_admission = 10;
+}
+
+message ReadAdmission {
+  string operation_id = 1;
+  string if_match = 2;
+  bytes body = 3;
+  bytes sha256 = 4;
+  bool observed = 5;
+}
+
+// RegistryReservation installs the attempt's first reservation at the one
+// lifetime registry under its original ETag and gate lease. Both exact bodies
+// are retained to verify that no other registry state changed.
+message RegistryReservation {
+  string operation_id = 1;
+  string if_match = 2;
+  string gate_lease_id = 3;
+  bytes prior_body = 4;
+  bytes body = 5;
+  bytes sha256 = 6;
+  bool observed = 7;
+  RegistryClear clear = 8;
+  // Ordered, bounded replacements that renew only this installed ticket's expiry.
+  repeated TicketRenewal renewals = 9;
+}
+
+// TicketRenewal retains one size-preserving registry successor. The enclosing
+// installation or previous renewal supplies its exact predecessor.
+message TicketRenewal {
+  string operation_id = 1;
+  string if_match = 2;
+  string gate_lease_id = 3;
+  bytes body = 4;
+  bytes sha256 = 5;
+  bool observed = 6;
+}
+
+// RegistryClear removes only the installed reservation and advances revision.
+// Its complete recoverable bytes are reconstructed from the retained installed
+// registry under the same strict catalog encoding. The size and digest bind
+// that reconstruction. Never use these persisted lease IDs to replay a clear.
+message RegistryClear {
+  string operation_id = 1;
+  string if_match = 2;
+  string gate_lease_id = 3;
+  int64 size = 4;
+  bytes sha256 = 5;
+  bool observed = 6;
+}
+
+// AdmissionFailure is one exact status replacement under If-Match without a
+// lease. The prior bytes are the enclosing FirstAttemptBegin's body.
+message AttemptTerminal {
+  string operation_id = 1;
+  string if_match = 2;
+  bytes body = 3;
+  bytes sha256 = 4;
+  bool observed = 5;
+}

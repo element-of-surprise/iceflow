@@ -1,0 +1,251 @@
+// Package errors provides an errors package for this service. It includes all of the stdlib's
+// functions and types.
+// YOU MUST RUN GO GENERATE OR THIS PACKAGE WILL NOT COMPILE!!!
+package errors
+
+import (
+	"log/slog"
+
+	"github.com/gostdlib/base/context"
+	"github.com/gostdlib/base/errors"
+)
+
+//go:generate go tool github.com/gostdlib/base/values/generators/stringer -type=Category -linecomment
+
+// Category represents the category of the error. Each value is mirrored by the wire ErrorCategory with the same number.
+type Category uint32
+
+func (c Category) Category() string {
+	return c.String()
+}
+
+// Uncomment if you want to convert a category to a grpc status code.
+/*
+// Code returns the gRPC status code for the category.
+func (c Category) Code() codes.Code {
+	return catToCode[c]
+}
+*/
+
+const (
+	// CatUnknown represents an unknown category. This should not be used.
+	CatUnknown        Category = Category(0) // Unknown
+	CatRequest        Category = 1           // Request
+	CatAuthentication Category = 2           // Authentication
+	CatStorage        Category = 3           // Storage
+	CatCatalog        Category = 4           // Catalog
+	CatTable          Category = 5           // Table
+	CatQuery          Category = 6           // Query
+	CatConflict       Category = 7           // Conflict
+	CatResource       Category = 8           // Resource
+	CatInternal       Category = 9           // Internal
+)
+
+// Also uncomment if you want to convert a category to a grpc status code.
+/*
+// catToCode maps a Category to a gRPC status code.
+var catToCode = map[Category]codes.Code{
+	CatUnknown:           codes.Unknown,
+}
+*/
+
+//go:generate go tool github.com/gostdlib/base/values/generators/stringer -type=Type -linecomment
+
+// Type represents the type of the error. Each value is mirrored by the wire ErrorKind with the same number, and a new
+// value crosses the transport only after codeFor in transport.go assigns it a gRPC code.
+type Type uint16
+
+func (t Type) Type() string {
+	return t.String()
+}
+
+const (
+	// TypeUnknown represents an unknown type.
+	TypeUnknown Type = Type(0) // Unknown
+
+	TypeInvalidArgument      Type = 1  // InvalidArgument
+	TypeNotFound             Type = 2  // NotFound
+	TypeAlreadyExists        Type = 3  // AlreadyExists
+	TypeUnauthorized         Type = 4  // Unauthorized
+	TypePreconditionFailed   Type = 5  // PreconditionFailed
+	TypeConcurrentCommit     Type = 6  // ConcurrentCommit
+	TypeCorruptMetadata      Type = 7  // CorruptMetadata
+	TypeUnsupportedOperation Type = 8  // UnsupportedOperation
+	TypeResourceExhausted    Type = 9  // ResourceExhausted
+	TypeDeadlineExceeded     Type = 10 // DeadlineExceeded
+	TypeIndeterminateCommit  Type = 11 // IndeterminateCommit
+	TypeTemporaryUnavailable Type = 12 // TemporaryUnavailable
+	TypeWriteRedirect        Type = 13 // WriteRedirect
+	TypeNoRaftQuorum         Type = 14 // NoRaftQuorum
+	TypeStaleOwner           Type = 15 // StaleOwner
+	TypeUnsupportedWriteSet  Type = 16 // UnsupportedWriteSet
+	TypeIdempotencyMismatch  Type = 17 // IdempotencyMismatch
+	TypeResultExpired        Type = 18 // ResultExpired
+	TypeSnapshotExpired      Type = 19 // SnapshotExpired
+	TypeObjectUnavailable    Type = 20 // ObjectUnavailable
+	TypeCursorExpired        Type = 21 // CursorExpired
+	TypeCursorLost           Type = 22 // CursorLost
+	TypeInvalidConstraint    Type = 23 // InvalidConstraint
+	TypeConstraintViolation  Type = 24 // ConstraintViolation
+	TypeConstraintDependency Type = 25 // ConstraintDependency
+	TypeCascadeConflict      Type = 26 // CascadeConflict
+	TypeIndexUnavailable     Type = 27 // IndexUnavailable
+	TypeUnsupportedSchema    Type = 28 // UnsupportedSchema
+	TypeAmbiguousAcquisition Type = 29 // AmbiguousAcquisition
+	TypeCanceled             Type = 30 // Canceled
+	TypeInternal             Type = 31 // Internal
+	TypeUnauthenticated      Type = 32 // Unauthenticated
+)
+
+// LogAttrer is an interface that can be implemented by an error to return a list of attributes
+// used in logging.
+type LogAttrer = errors.LogAttrer
+
+// TraceAttrer is an interface that can be implemented by an error to return a list of attributes
+// used in tracing.
+type TraceAttrer = errors.TraceAttrer
+
+// Error is the error type for this service. Error implements github.com/gostdlib/base/errors.E .
+type Error = errors.Error
+
+// ErrPermanent indicates an error is permanent and cannot be retried. It should not be used directly,
+// but wrapped in another error (fmt.Errorf("%w: %w", err, ErrPermanent)). You can determine if an error
+// is permanent with Is(err, ErrPermanent).
+var ErrPermanent = errors.ErrPermanent
+
+type EOption = errors.EOption
+
+// WithSuppressTraceErr will prevent the trace as being recorded with an error status.
+// The trace will still receive the error message. This is useful for errors that are
+// retried and you only want to get a status of error if the error is not resolved.
+func WithSuppressTraceErr() EOption {
+	return errors.WithSuppressTraceErr()
+}
+
+// WithCallNum is used if you need to set the runtime.CallNum() in order to get the correct filename and line.
+// This can happen if you create a call wrapper around E(), because you would then need to look up one more stack frame
+// for every wrapper. This defaults to 1 which sets to the frame of the caller of E().
+func WithCallNum(i int) EOption {
+	return errors.WithCallNum(i)
+}
+
+// WithStackTrace will add a stack trace to the error. This is useful for debugging in certain rare
+// cases. This is not recommended for general use as it can cause performance issues when errors
+// are created frequently.
+func WithStackTrace() EOption {
+	return errors.WithStackTrace()
+}
+
+// WithAttrs adds the given attributes to the error. These attributes will be included
+// in logging output. This is in addition to any attributes that are in the Context.
+func WithAttrs(attrs ...slog.Attr) EOption {
+	return errors.WithAttrs(attrs...)
+}
+
+// WithLogLevel sets the log level that should be used when logging this error. By default this is slog.LevelError,
+// but in some cases you may want to log at a different level, such as slog.LevelWarn for a retryable error.
+// Note that this does not affect the trace status, which will still be recorded as an error unless
+// WithSuppressTraceErr() is used.
+func WithLogLevel(level Level) EOption {
+	return errors.WithLogLevel(level)
+}
+
+// Level is the importance or severity of a log event. The higher the level, the more important
+// or severe the event.
+type Level = errors.Level
+
+// Names for common levels.
+const (
+	LevelDebug = errors.LevelDebug
+	LevelInfo  = errors.LevelInfo
+	LevelWarn  = errors.LevelWarn
+	LevelError = errors.LevelError
+)
+
+// LevelVar is a [Level] variable, to allow a log handler's level to change dynamically.
+// It implements [Leveler] as well as a Set method, and it is safe for use by multiple goroutines.
+// The zero LevelVar corresponds to [LevelInfo].
+type LevelVar = errors.LevelVar
+
+// Leveler provides a [Level] value. As Level itself implements Leveler, clients typically supply
+// a Level value wherever a Leveler is needed.
+type Leveler = errors.Leveler
+
+// E creates a new Error with the given parameters.
+/* YOU CAN REPLACE this with your own base error constructor. See github.com/gostdlib/base/errors for more info. */
+func E(ctx context.Context, c errors.Category, t errors.Type, msg error, options ...errors.EOption) Error {
+	// Because we are wrapping errors.E(), we need to change which stack frame we get our line number from.
+	// However, we still want to honor the user's request for a different call number. This will set the call number
+	// unless the user has already set it.
+	opts := make([]errors.EOption, 0, len(options)+1)
+	opts = append(opts, WithCallNum(2))
+	opts = append(opts, options...)
+
+	return errors.E(ctx, c, t, msg, opts...)
+}
+
+// Everything below here is a wrapper around the stdlib errors package.
+// We do this to prevent having to import the stdlib errors package in every file that needs it.
+
+// ErrUnsupported indicates that a requested operation cannot be performed,
+// because it is unsupported. For example, a call to [os.Link] when using a
+// file system that does not support hard links.
+//
+// Functions and methods should not return this error but should instead
+// return an error including appropriate context that satisfies
+//
+//	errors.Is(err, errors.ErrUnsupported)
+//
+// either by directly wrapping ErrUnsupported or by implementing an [Is] method.
+//
+// Functions and methods should document the cases in which an error
+// wrapping this will be returned.
+var ErrUnsupported = errors.ErrUnsupported
+
+// New returns an error that formats as the given text.
+func New(text string) error {
+	return errors.New(text)
+}
+
+// Unwrap returns the result of calling the Unwrap method on err, if err's
+// type contains an Unwrap method returning error.
+// Otherwise, Unwrap returns nil.
+func Unwrap(err error) error {
+	return errors.Unwrap(err)
+}
+
+// Is reports whether any error in err's chain matches target.
+func Is(err, target error) bool {
+	return errors.Is(err, target)
+}
+
+// As finds the first error in err's chain that matches target, and if so, sets
+// target to that error value and returns true.
+func As(err error, target any) bool {
+	return errors.As(err, target)
+}
+
+// AsType finds the first error in err's tree that matches the type E, and
+// if one is found, returns that error value and true. Otherwise, it
+// returns the zero value of E and false.
+//
+// The tree consists of err itself, followed by the errors obtained by
+// repeatedly calling its Unwrap() error or Unwrap() []error method. When
+// err wraps multiple errors, AsType examines err followed by a
+// depth-first traversal of its children.
+//
+// An error err matches the type E if the type assertion err.(E) holds,
+// or if the error has a method As(any) bool such that err.As(target)
+// returns true when target is a non-nil *E. In the latter case, the As
+// method is responsible for setting target.
+func AsType[E error](err error) (E, bool) {
+	return errors.AsType[E](err)
+}
+
+// Join returns an error that wraps the given errors. Any nil error values are discarded.
+// Join returns nil if every value in errs is nil. The error formats as the concatenation
+// of the strings obtained by calling the Error method of each element of errs, with a newline between each string.
+// A non-nil error returned by Join implements the Unwrap() []error method.
+func Join(err ...error) error {
+	return errors.Join(err...)
+}

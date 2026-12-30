@@ -1,0 +1,1468 @@
+{
+  "swagger": "2.0",
+  "info": {
+    "title": "github.com/element-of-surprise/iceflow/proto/iceflow.proto",
+    "version": "version not set"
+  },
+  "tags": [
+    {
+      "name": "CatalogService"
+    },
+    {
+      "name": "QueryService"
+    },
+    {
+      "name": "TransactionService"
+    },
+    {
+      "name": "AccessService"
+    },
+    {
+      "name": "OwnerService"
+    }
+  ],
+  "consumes": [
+    "application/json"
+  ],
+  "produces": [
+    "application/json"
+  ],
+  "paths": {},
+  "definitions": {
+    "iceflowAddConstraint": {
+      "type": "object",
+      "properties": {
+        "table": {
+          "$ref": "#/definitions/iceflowTableIdentifier"
+        },
+        "constraint": {
+          "$ref": "#/definitions/iceflowConstraint"
+        }
+      }
+    },
+    "iceflowAppend": {
+      "type": "object",
+      "properties": {
+        "table": {
+          "$ref": "#/definitions/iceflowTableIdentifier"
+        },
+        "source": {
+          "$ref": "#/definitions/iceflowDataSource"
+        }
+      }
+    },
+    "iceflowAssignment": {
+      "type": "object",
+      "properties": {
+        "fieldId": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "value": {
+          "$ref": "#/definitions/iceflowExpression"
+        }
+      }
+    },
+    "iceflowBatch": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "$ref": "#/definitions/iceflowResultSchema"
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/iceflowRow"
+          }
+        }
+      }
+    },
+    "iceflowCall": {
+      "type": "object",
+      "properties": {
+        "function": {
+          "$ref": "#/definitions/iceflowFunction"
+        },
+        "arguments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/iceflowExpression"
+          }
+        },
+        "distinct": {
+          "type": "boolean"
+        }
+      }
+    },
+    "iceflowCheckConstraint": {
+      "type": "object",
+      "properties": {
+        "predicate": {
+          "$ref": "#/definitions/iceflowExpression"
+        }
+      }
+    },
+    "iceflowCloseCursorResponse": {
+      "type": "object"
+    },
+    "iceflowColumnReference": {
+      "type": "object",
+      "properties": {
+        "binding": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "fieldId": {
+          "type": "integer",
+          "format": "int32"
+        }
+      }
+    },
+    "iceflowCommitted": {
+      "type": "object",
+      "properties": {
+        "snapshotId": {
+          "type": "string"
+        },
+        "sequence": {
+          "type": "string",
+          "format": "uint64"
+        }
+      }
+    },
+    "iceflowConflicted": {
+      "type": "object",
+      "properties": {
+        "currentSnapshotId": {
+          "type": "string"
+        }
+      }
+    },
+    "iceflowConstraint": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "deferrable": {
+          "type": "boolean"
+        },
+        "initiallyDeferred": {
+          "type": "boolean"
+        },
+        "notNull": {
+          "$ref": "#/definitions/iceflowNotNullConstraint"
+        },
+        "check": {
+          "$ref": "#/definitions/iceflowCheckConstraint"
+        },
+        "unique": {
+          "$ref": "#/definitions/iceflowKeyConstraint"
+        },
+        "primaryKey": {
+          "$ref": "#/definitions/iceflowKeyConstraint"
+        },
+        "foreignKey": {
+          "$ref": "#/definitions/iceflowForeignKeyConstraint"
+        }
+      }
+    },
+    "iceflowConstraintMode": {
+      "type": "string",
+      "enum": [
+        "CONSTRAINT_MODE_UNSPECIFIED",
+        "CONSTRAINT_MODE_IMMEDIATE",
+        "CONSTRAINT_MODE_DEFERRED"
+      ],
+      "default": "CONSTRAINT_MODE_UNSPECIFIED"
+    },
+    "iceflowConstraintReference": {
+      "type": "object",
+      "properties": {
+        "tableUuid": {
+          "type": "string"
+        },
+        "constraintId": {
+          "type": "string"
+        }
+      }
+    },
+    "iceflowCreateTable": {
+      "type": "object",
+      "properties": {
+        "table": {
+          "$ref": "#/definitions/iceflowTableIdentifier"
+        },
+        "schema": {
+          "$ref": "#/definitions/iceflowSchema"
+        },
+        "constraints": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/iceflowConstraint"
+          }
+        },
+        "acl": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/iceflowGrant"
+          },
+          "description": "Deprecated: set initial_acl. acl cannot tell an empty ACL from an absent one, so it stays only so that commands\nrecorded before initial_acl existed still decode with identical bytes. Authorization rejects a CreateTable that\nsets only acl, even for an administrator."
+        },
+        "initialAcl": {
+          "$ref": "#/definitions/iceflowInitialACL"
+        }
+      },
+      "description": "CreateTable creates a table. initial_acl states the table's complete initial ACL, including an explicitly empty\none, and authorization requires it. A request may not set both initial_acl and the deprecated acl field."
+    },
+    "iceflowDataSource": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "$ref": "#/definitions/iceflowBatch"
+        },
+        "query": {
+          "$ref": "#/definitions/iceflowQueryPlan"
+        }
+      }
+    },
+    "iceflowDataType": {
+      "type": "object",
+      "properties": {
+        "primitive": {
+          "$ref": "#/definitions/iceflowPrimitiveType"
+        },
+        "decimal": {
+          "$ref": "#/definitions/iceflowDecimalType"
+        },
+        "fixedBytes": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "structure": {
+          "$ref": "#/definitions/iceflowStructType"
+        },
+        "list": {
+          "$ref": "#/definitions/iceflowListType"
+        },
+        "map": {
+          "$ref": "#/definitions/iceflowMapType"
+        }
+      }
+    },
+    "iceflowDecimalType": {
+      "type": "object",
+      "properties": {
+        "precision": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "scale": {
+          "type": "integer",
+          "format": "int64"
+        }
+      }
+    },
+    "iceflowDelete": {
+      "type": "object",
+      "properties": {
+        "table": {
+          "$ref": "#/definitions/iceflowTableIdentifier"
+        },
+        "predicate": {
+          "$ref": "#/definitions/iceflowExpression"
+        }
+      }
+    },
+    "iceflowDerivedRelation": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "$ref": "#/definitions/iceflowQueryPlan"
+        },
+        "alias": {
+          "type": "string"
+        }
+      }
+    },
+    "iceflowDescribeTableResponse": {
+      "type": "object",
+      "properties": {
+        "table": {
+          "$ref": "#/definitions/iceflowTableInfo"
+        }
+      }
+    },
+    "iceflowDirection": {
+      "type": "string",
+      "enum": [
+        "DIRECTION_UNSPECIFIED",
+        "DIRECTION_ASCENDING",
+        "DIRECTION_DESCENDING"
+      ],
+      "default": "DIRECTION_UNSPECIFIED"
+    },
+    "iceflowDropConstraint": {
+      "type": "object",
+      "properties": {
+        "constraint": {
+          "$ref": "#/definitions/iceflowConstraintReference"
+        }
+      }
+    },
+    "iceflowDropTable": {
+      "type": "object",
+      "properties": {
+        "table": {
+          "$ref": "#/definitions/iceflowTableIdentifier"
+        }
+      }
+    },
+    "iceflowErrorCategory": {
+      "type": "string",
+      "enum": [
+        "ERROR_CATEGORY_UNSPECIFIED",
+        "ERROR_CATEGORY_REQUEST",
+        "ERROR_CATEGORY_AUTHENTICATION",
+        "ERROR_CATEGORY_STORAGE",
+        "ERROR_CATEGORY_CATALOG",
+        "ERROR_CATEGORY_TABLE",
+        "ERROR_CATEGORY_QUERY",
+        "ERROR_CATEGORY_CONFLICT",
+        "ERROR_CATEGORY_RESOURCE",
+        "ERROR_CATEGORY_INTERNAL"
+      ],
+      "default": "ERROR_CATEGORY_UNSPECIFIED",
+      "description": "Error categories mirror the service/errors Category values. A detail without a category is malformed."
+    },
+    "iceflowErrorDetail": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/definitions/iceflowErrorKind"
+        },
+        "permanent": {
+          "type": "boolean"
+        },
+        "constraintId": {
+          "type": "string"
+        },
+        "redirect": {
+          "$ref": "#/definitions/iceflowWriteRedirect"
+        },
+        "category": {
+          "$ref": "#/definitions/iceflowErrorCategory"
+        }
+      },
+      "description": "ErrorDetail is the only Iceflow detail on a failed status. Its category and kind must both be set,\nand the status code must be the one service/errors assigns to the kind."
+    },
+    "iceflowErrorKind": {
+      "type": "string",
+      "enum": [
+        "ERROR_KIND_UNSPECIFIED",
+        "ERROR_KIND_INVALID_ARGUMENT",
+        "ERROR_KIND_NOT_FOUND",
+        "ERROR_KIND_ALREADY_EXISTS",
+        "ERROR_KIND_UNAUTHORIZED",
+        "ERROR_KIND_PRECONDITION_FAILED",
+        "ERROR_KIND_CONCURRENT_COMMIT",
+        "ERROR_KIND_CORRUPT_METADATA",
+        "ERROR_KIND_UNSUPPORTED_OPERATION",
+        "ERROR_KIND_RESOURCE_EXHAUSTED",
+        "ERROR_KIND_DEADLINE_EXCEEDED",
+        "ERROR_KIND_INDETERMINATE_COMMIT",
+        "ERROR_KIND_TEMPORARY_UNAVAILABLE",
+        "ERROR_KIND_WRITE_REDIRECT",
+        "ERROR_KIND_NO_RAFT_QUORUM",
+        "ERROR_KIND_STALE_OWNER",
+        "ERROR_KIND_UNSUPPORTED_WRITE_SET",
+        "ERROR_KIND_IDEMPOTENCY_MISMATCH",
+        "ERROR_KIND_RESULT_EXPIRED",
+        "ERROR_KIND_SNAPSHOT_EXPIRED",
+        "ERROR_KIND_OBJECT_UNAVAILABLE",
+        "ERROR_KIND_CURSOR_EXPIRED",
+        "ERROR_KIND_CURSOR_LOST",
+        "ERROR_KIND_INVALID_CONSTRAINT",
+        "ERROR_KIND_CONSTRAINT_VIOLATION",
+        "ERROR_KIND_CONSTRAINT_DEPENDENCY",
+        "ERROR_KIND_CASCADE_CONFLICT",
+        "ERROR_KIND_INDEX_UNAVAILABLE",
+        "ERROR_KIND_UNSUPPORTED_SCHEMA",
+        "ERROR_KIND_AMBIGUOUS_ACQUISITION",
+        "ERROR_KIND_CANCELED",
+        "ERROR_KIND_INTERNAL",
+        "ERROR_KIND_UNAUTHENTICATED"
+      ],
+      "default": "ERROR_KIND_UNSPECIFIED",
+      "description": "Error details are stable caller branches, not text parsed from status messages.\nError kinds mirror the service/errors Type values."
+    },
+    "iceflowEvolveSchema": {
+      "type": "object",
+      "properties": {
+        "table": {
+          "$ref": "#/definitions/iceflowTableIdentifier"
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/iceflowSchemaChange"
+          }
+        }
+      }
+    },
+    "iceflowExecuteQueryResponse": {
+      "type": "object",
+      "properties": {
+        "snapshotId": {
+          "type": "string"
+        },
+        "page": {
+          "$ref": "#/definitions/iceflowFetchCursorResponse"
+        }
+      }
+    },
+    "iceflowExecuteTransactionResponse": {
+      "type": "object",
+      "properties": {
+        "result": {
+          "$ref": "#/definitions/iceflowExecutionResult"
+        }
+      }
+    },
+    "iceflowExecutionResult": {
+      "type": "object",
+      "properties": {
+        "transactionId": {
+          "type": "string"
+        },
+        "attemptId": {
+          "type": "string",
+          "format": "uint64"
+        },
+        "pending": {
+          "$ref": "#/definitions/iceflowPending"
+        },
+        "publication": {
+          "$ref": "#/definitions/iceflowPublicationOutcome"
+        },
+        "readComplete": {
+          "$ref": "#/definitions/iceflowReadComplete"
+        },
+        "results": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/iceflowBatch"
+          }
+        },
+        "resultExpired": {
+          "type": "boolean"
+        }
+      }
+    },
+    "iceflowExpression": {
+      "type": "object",
+      "properties": {
+        "column": {
+          "$ref": "#/definitions/iceflowColumnReference"
+        },
+        "literal": {
+          "$ref": "#/definitions/iceflowScalar"
+        },
+        "call": {
+          "$ref": "#/definitions/iceflowCall"
+        }
+      }
+    },
+    "iceflowFetchCursorResponse": {
+      "type": "object",
+      "properties": {
+        "page": {
+          "type": "string",
+          "format": "uint64"
+        },
+        "batch": {
+          "$ref": "#/definitions/iceflowBatch"
+        },
+        "eof": {
+          "type": "boolean"
+        }
+      }
+    },
+    "iceflowField": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "name": {
+          "type": "string"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "type": {
+          "$ref": "#/definitions/iceflowDataType"
+        },
+        "documentation": {
+          "type": "string"
+        }
+      }
+    },
+    "iceflowForeignKeyConstraint": {
+      "type": "object",
+      "properties": {
+        "childFieldIds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "parentTableUuid": {
+          "type": "string"
+        },
+        "parentConstraintId": {
+          "type": "string"
+        },
+        "onDelete": {
+          "$ref": "#/definitions/iceflowReferenceAction"
+        },
+        "onUpdate": {
+          "$ref": "#/definitions/iceflowReferenceAction"
+        }
+      }
+    },
+    "iceflowFunction": {
+      "type": "string",
+      "enum": [
+        "FUNCTION_UNSPECIFIED",
+        "FUNCTION_EQUAL",
+        "FUNCTION_NOT_EQUAL",
+        "FUNCTION_LESS",
+        "FUNCTION_LESS_EQUAL",
+        "FUNCTION_GREATER",
+        "FUNCTION_GREATER_EQUAL",
+        "FUNCTION_AND",
+        "FUNCTION_OR",
+        "FUNCTION_NOT",
+        "FUNCTION_IS_NULL",
+        "FUNCTION_IS_NOT_NULL",
+        "FUNCTION_ADD",
+        "FUNCTION_SUBTRACT",
+        "FUNCTION_MULTIPLY",
+        "FUNCTION_DIVIDE",
+        "FUNCTION_COALESCE",
+        "FUNCTION_COUNT",
+        "FUNCTION_SUM",
+        "FUNCTION_MIN",
+        "FUNCTION_MAX",
+        "FUNCTION_AVERAGE",
+        "FUNCTION_IS_DISTINCT_FROM",
+        "FUNCTION_IS_NOT_DISTINCT_FROM"
+      ],
+      "default": "FUNCTION_UNSPECIFIED"
+    },
+    "iceflowGetTransactionResultResponse": {
+      "type": "object",
+      "properties": {
+        "result": {
+          "$ref": "#/definitions/iceflowExecutionResult"
+        }
+      }
+    },
+    "iceflowGrant": {
+      "type": "object",
+      "properties": {
+        "principal": {
+          "$ref": "#/definitions/iceflowPrincipal"
+        },
+        "permission": {
+          "$ref": "#/definitions/iceflowTablePermission"
+        }
+      }
+    },
+    "iceflowIndeterminate": {
+      "type": "object"
+    },
+    "iceflowInitialACL": {
+      "type": "object",
+      "properties": {
+        "grants": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/iceflowGrant"
+          }
+        }
+      },
+      "description": "InitialACL is the complete ACL a created table starts with. Its presence states the ACL explicitly, so an empty\ngrants list creates a table that only administrators can use."
+    },
+    "iceflowInspectAccessResponse": {
+      "type": "object",
+      "properties": {
+        "principal": {
+          "$ref": "#/definitions/iceflowPrincipal"
+        },
+        "permission": {
+          "$ref": "#/definitions/iceflowTablePermission"
+        },
+        "create": {
+          "type": "boolean"
+        },
+        "restore": {
+          "type": "boolean"
+        },
+        "references": {
+          "type": "boolean"
+        },
+        "administrator": {
+          "type": "boolean"
+        }
+      }
+    },
+    "iceflowInspectSnapshotResponse": {
+      "type": "object",
+      "properties": {
+        "snapshot": {
+          "$ref": "#/definitions/iceflowSnapshotInfo"
+        }
+      }
+    },
+    "iceflowJoin": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/definitions/iceflowJoinKind"
+        },
+        "left": {
+          "$ref": "#/definitions/iceflowRelation"
+        },
+        "right": {
+          "$ref": "#/definitions/iceflowRelation"
+        },
+        "predicate": {
+          "$ref": "#/definitions/iceflowExpression"
+        }
+      }
+    },
+    "iceflowJoinKind": {
+      "type": "string",
+      "enum": [
+        "JOIN_KIND_UNSPECIFIED",
+        "JOIN_KIND_INNER",
+        "JOIN_KIND_LEFT",
+        "JOIN_KIND_RIGHT",
+        "JOIN_KIND_FULL",
+        "JOIN_KIND_CROSS"
+      ],
+      "default": "JOIN_KIND_UNSPECIFIED"
+    },
+    "iceflowKeyConstraint": {
+      "type": "object",
+      "properties": {
+        "fieldIds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      }
+    },
+    "iceflowListTablesResponse": {
+      "type": "object",
+      "properties": {
+        "tables": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/iceflowTableInfo"
+          }
+        },
+        "nextPageToken": {
+          "type": "string"
+        }
+      }
+    },
+    "iceflowListType": {
+      "type": "object",
+      "properties": {
+        "element": {
+          "$ref": "#/definitions/iceflowField"
+        }
+      }
+    },
+    "iceflowMapType": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "$ref": "#/definitions/iceflowField"
+        },
+        "value": {
+          "$ref": "#/definitions/iceflowField"
+        }
+      }
+    },
+    "iceflowMatchKind": {
+      "type": "string",
+      "enum": [
+        "MATCH_KIND_UNSPECIFIED",
+        "MATCH_KIND_MATCHED",
+        "MATCH_KIND_NOT_MATCHED_BY_TARGET",
+        "MATCH_KIND_NOT_MATCHED_BY_SOURCE"
+      ],
+      "default": "MATCH_KIND_UNSPECIFIED"
+    },
+    "iceflowMerge": {
+      "type": "object",
+      "properties": {
+        "table": {
+          "$ref": "#/definitions/iceflowTableIdentifier"
+        },
+        "source": {
+          "$ref": "#/definitions/iceflowDataSource"
+        },
+        "predicate": {
+          "$ref": "#/definitions/iceflowExpression"
+        },
+        "when": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/iceflowMergeWhen"
+          }
+        },
+        "targetKey": {
+          "$ref": "#/definitions/iceflowConstraintReference",
+          "description": "Required for execution: selects the persisted non-deferrable key of the exact target table.\nOlder requests without this reference retain their original encoding; no key may be inferred for them."
+        }
+      }
+    },
+    "iceflowMergeInsert": {
+      "type": "object",
+      "properties": {
+        "assignments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/iceflowAssignment"
+          }
+        }
+      }
+    },
+    "iceflowMergeUpdate": {
+      "type": "object",
+      "properties": {
+        "assignments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/iceflowAssignment"
+          }
+        }
+      }
+    },
+    "iceflowMergeWhen": {
+      "type": "object",
+      "properties": {
+        "match": {
+          "$ref": "#/definitions/iceflowMatchKind"
+        },
+        "condition": {
+          "$ref": "#/definitions/iceflowExpression"
+        },
+        "update": {
+          "$ref": "#/definitions/iceflowMergeUpdate"
+        },
+        "delete": {
+          "$ref": "#/definitions/iceflowNull"
+        },
+        "insert": {
+          "$ref": "#/definitions/iceflowMergeInsert"
+        }
+      }
+    },
+    "iceflowNotNullConstraint": {
+      "type": "object",
+      "properties": {
+        "fieldId": {
+          "type": "integer",
+          "format": "int32"
+        }
+      }
+    },
+    "iceflowNull": {
+      "type": "object"
+    },
+    "iceflowNullOrder": {
+      "type": "string",
+      "enum": [
+        "NULL_ORDER_UNSPECIFIED",
+        "NULL_ORDER_FIRST",
+        "NULL_ORDER_LAST"
+      ],
+      "default": "NULL_ORDER_UNSPECIFIED"
+    },
+    "iceflowOpenCursorRequest": {
+      "type": "object",
+      "properties": {
+        "plan": {
+          "$ref": "#/definitions/iceflowQueryPlan"
+        },
+        "snapshot": {
+          "$ref": "#/definitions/iceflowSnapshotSelection"
+        },
+        "limits": {
+          "$ref": "#/definitions/iceflowPageLimits"
+        },
+        "deadline": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "iceflowOpenCursorResponse": {
+      "type": "object",
+      "properties": {
+        "handle": {
+          "type": "string"
+        },
+        "endpoint": {
+          "type": "string"
+        },
+        "processIncarnation": {
+          "type": "string"
+        },
+        "snapshotId": {
+          "type": "string"
+        },
+        "schema": {
+          "$ref": "#/definitions/iceflowResultSchema"
+        },
+        "limits": {
+          "$ref": "#/definitions/iceflowPageLimits"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "nextPage": {
+          "type": "string",
+          "format": "uint64"
+        }
+      }
+    },
+    "iceflowOperation": {
+      "type": "object",
+      "properties": {
+        "create": {
+          "$ref": "#/definitions/iceflowCreateTable"
+        },
+        "drop": {
+          "$ref": "#/definitions/iceflowDropTable"
+        },
+        "append": {
+          "$ref": "#/definitions/iceflowAppend"
+        },
+        "update": {
+          "$ref": "#/definitions/iceflowUpdate"
+        },
+        "delete": {
+          "$ref": "#/definitions/iceflowDelete"
+        },
+        "merge": {
+          "$ref": "#/definitions/iceflowMerge"
+        },
+        "evolve": {
+          "$ref": "#/definitions/iceflowEvolveSchema"
+        },
+        "addConstraint": {
+          "$ref": "#/definitions/iceflowAddConstraint"
+        },
+        "dropConstraint": {
+          "$ref": "#/definitions/iceflowDropConstraint"
+        },
+        "constraintMode": {
+          "$ref": "#/definitions/iceflowSetConstraintMode"
+        },
+        "restore": {
+          "$ref": "#/definitions/iceflowRestore"
+        },
+        "query": {
+          "$ref": "#/definitions/iceflowQueryPlan"
+        }
+      }
+    },
+    "iceflowOrdering": {
+      "type": "object",
+      "properties": {
+        "expression": {
+          "$ref": "#/definitions/iceflowExpression"
+        },
+        "direction": {
+          "$ref": "#/definitions/iceflowDirection"
+        },
+        "nulls": {
+          "$ref": "#/definitions/iceflowNullOrder"
+        }
+      }
+    },
+    "iceflowOwner": {
+      "type": "object",
+      "properties": {
+        "nodeId": {
+          "type": "string"
+        },
+        "processIncarnation": {
+          "type": "string"
+        },
+        "replicaId": {
+          "type": "string",
+          "format": "uint64"
+        },
+        "endpoint": {
+          "type": "string"
+        },
+        "generation": {
+          "type": "string"
+        },
+        "epoch": {
+          "type": "string",
+          "format": "uint64"
+        }
+      }
+    },
+    "iceflowPageLimits": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "bytes": {
+          "type": "string",
+          "format": "uint64"
+        }
+      }
+    },
+    "iceflowPending": {
+      "type": "object"
+    },
+    "iceflowPrimitiveType": {
+      "type": "string",
+      "enum": [
+        "PRIMITIVE_TYPE_UNSPECIFIED",
+        "PRIMITIVE_TYPE_BOOLEAN",
+        "PRIMITIVE_TYPE_INT32",
+        "PRIMITIVE_TYPE_INT64",
+        "PRIMITIVE_TYPE_FLOAT32",
+        "PRIMITIVE_TYPE_FLOAT64",
+        "PRIMITIVE_TYPE_DATE",
+        "PRIMITIVE_TYPE_TIME",
+        "PRIMITIVE_TYPE_TIMESTAMP",
+        "PRIMITIVE_TYPE_TIMESTAMPTZ",
+        "PRIMITIVE_TYPE_STRING",
+        "PRIMITIVE_TYPE_UUID",
+        "PRIMITIVE_TYPE_BINARY"
+      ],
+      "default": "PRIMITIVE_TYPE_UNSPECIFIED"
+    },
+    "iceflowPrincipal": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string"
+        },
+        "tenantId": {
+          "type": "string"
+        },
+        "subjectId": {
+          "type": "string"
+        }
+      }
+    },
+    "iceflowProjection": {
+      "type": "object",
+      "properties": {
+        "expression": {
+          "$ref": "#/definitions/iceflowExpression"
+        },
+        "label": {
+          "type": "string"
+        }
+      }
+    },
+    "iceflowPromoteColumn": {
+      "type": "object",
+      "properties": {
+        "fieldId": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "type": {
+          "$ref": "#/definitions/iceflowDataType"
+        }
+      }
+    },
+    "iceflowPublicationOutcome": {
+      "type": "object",
+      "properties": {
+        "committed": {
+          "$ref": "#/definitions/iceflowCommitted"
+        },
+        "definitivelyUncommitted": {
+          "$ref": "#/definitions/iceflowUncommitted"
+        },
+        "conflicted": {
+          "$ref": "#/definitions/iceflowConflicted"
+        },
+        "indeterminate": {
+          "$ref": "#/definitions/iceflowIndeterminate"
+        }
+      }
+    },
+    "iceflowQueryPlan": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "$ref": "#/definitions/iceflowRelation"
+        },
+        "select": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/iceflowProjection"
+          }
+        },
+        "filter": {
+          "$ref": "#/definitions/iceflowExpression"
+        },
+        "groupBy": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/iceflowExpression"
+          }
+        },
+        "having": {
+          "$ref": "#/definitions/iceflowExpression"
+        },
+        "orderBy": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/iceflowOrdering"
+          }
+        },
+        "limit": {
+          "type": "string",
+          "format": "uint64"
+        },
+        "offset": {
+          "type": "string",
+          "format": "uint64"
+        },
+        "distinct": {
+          "type": "boolean"
+        }
+      }
+    },
+    "iceflowReadComplete": {
+      "type": "object",
+      "properties": {
+        "snapshotId": {
+          "type": "string"
+        }
+      }
+    },
+    "iceflowReferenceAction": {
+      "type": "string",
+      "enum": [
+        "REFERENCE_ACTION_UNSPECIFIED",
+        "REFERENCE_ACTION_NO_ACTION",
+        "REFERENCE_ACTION_RESTRICT",
+        "REFERENCE_ACTION_CASCADE"
+      ],
+      "default": "REFERENCE_ACTION_UNSPECIFIED"
+    },
+    "iceflowRelation": {
+      "type": "object",
+      "properties": {
+        "table": {
+          "$ref": "#/definitions/iceflowScan"
+        },
+        "join": {
+          "$ref": "#/definitions/iceflowJoin"
+        },
+        "derived": {
+          "$ref": "#/definitions/iceflowDerivedRelation"
+        }
+      }
+    },
+    "iceflowRenameColumn": {
+      "type": "object",
+      "properties": {
+        "fieldId": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "iceflowReorderColumns": {
+      "type": "object",
+      "properties": {
+        "fieldIds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      }
+    },
+    "iceflowResolveOwnerResponse": {
+      "type": "object",
+      "properties": {
+        "owner": {
+          "$ref": "#/definitions/iceflowOwner"
+        }
+      }
+    },
+    "iceflowRestore": {
+      "type": "object",
+      "properties": {
+        "table": {
+          "$ref": "#/definitions/iceflowTableIdentifier"
+        },
+        "sourceSnapshotId": {
+          "type": "string"
+        },
+        "sourceTableUuid": {
+          "type": "string"
+        }
+      }
+    },
+    "iceflowResultColumn": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/definitions/iceflowDataType"
+        }
+      }
+    },
+    "iceflowResultProjection": {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "query": {
+          "$ref": "#/definitions/iceflowQueryPlan"
+        }
+      }
+    },
+    "iceflowResultSchema": {
+      "type": "object",
+      "properties": {
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/iceflowResultColumn"
+          }
+        }
+      }
+    },
+    "iceflowRow": {
+      "type": "object",
+      "properties": {
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/iceflowScalar"
+          }
+        }
+      }
+    },
+    "iceflowScalar": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "$ref": "#/definitions/iceflowDataType"
+        },
+        "null": {
+          "$ref": "#/definitions/iceflowNull"
+        },
+        "boolean": {
+          "type": "boolean"
+        },
+        "integer": {
+          "type": "string",
+          "format": "int64"
+        },
+        "float32Bits": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "float64Bits": {
+          "type": "string",
+          "format": "uint64"
+        },
+        "decimal": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "binary": {
+          "type": "string",
+          "format": "byte"
+        },
+        "temporal": {
+          "type": "string",
+          "format": "int64",
+          "description": "DATE: signed 32-bit days from 1970-01-01. TIME: microseconds since\nmidnight in 0..86399999999. TIMESTAMP: signed microseconds from\n1970-01-01 in the timezone-free calendar. TIMESTAMPTZ: signed\nmicroseconds from 1970-01-01T00:00:00Z. Persisted results store these\nunits; changing them requires an explicit persisted compatibility\ndecision."
+        },
+        "uuid": {
+          "type": "string",
+          "format": "byte"
+        }
+      }
+    },
+    "iceflowScan": {
+      "type": "object",
+      "properties": {
+        "table": {
+          "$ref": "#/definitions/iceflowTableIdentifier"
+        },
+        "alias": {
+          "type": "string"
+        }
+      }
+    },
+    "iceflowSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/iceflowField"
+          }
+        }
+      }
+    },
+    "iceflowSchemaChange": {
+      "type": "object",
+      "properties": {
+        "add": {
+          "$ref": "#/definitions/iceflowField"
+        },
+        "dropFieldId": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "rename": {
+          "$ref": "#/definitions/iceflowRenameColumn"
+        },
+        "promote": {
+          "$ref": "#/definitions/iceflowPromoteColumn"
+        },
+        "reorder": {
+          "$ref": "#/definitions/iceflowReorderColumns"
+        }
+      }
+    },
+    "iceflowSetConstraintMode": {
+      "type": "object",
+      "properties": {
+        "constraints": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/iceflowConstraintReference"
+          }
+        },
+        "mode": {
+          "$ref": "#/definitions/iceflowConstraintMode"
+        }
+      }
+    },
+    "iceflowSnapshotInfo": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "parentId": {
+          "type": "string"
+        },
+        "sequence": {
+          "type": "string",
+          "format": "uint64"
+        },
+        "committedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "iceflowSnapshotSelection": {
+      "type": "object",
+      "properties": {
+        "current": {
+          "type": "boolean"
+        },
+        "snapshotId": {
+          "type": "string"
+        }
+      }
+    },
+    "iceflowStructType": {
+      "type": "object",
+      "properties": {
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/iceflowField"
+          }
+        }
+      }
+    },
+    "iceflowTableIdentifier": {
+      "type": "object",
+      "properties": {
+        "namespace": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "iceflowTableInfo": {
+      "type": "object",
+      "properties": {
+        "table": {
+          "$ref": "#/definitions/iceflowTableIdentifier"
+        },
+        "uuid": {
+          "type": "string"
+        },
+        "schema": {
+          "$ref": "#/definitions/iceflowSchema"
+        },
+        "constraints": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/iceflowConstraint"
+          }
+        },
+        "owner": {
+          "$ref": "#/definitions/iceflowOwner"
+        }
+      }
+    },
+    "iceflowTablePermission": {
+      "type": "string",
+      "enum": [
+        "TABLE_PERMISSION_UNSPECIFIED",
+        "TABLE_PERMISSION_READ",
+        "TABLE_PERMISSION_WRITE",
+        "TABLE_PERMISSION_READ_WRITE"
+      ],
+      "default": "TABLE_PERMISSION_UNSPECIFIED"
+    },
+    "iceflowUncommitted": {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "$ref": "#/definitions/iceflowErrorDetail"
+        }
+      }
+    },
+    "iceflowUpdate": {
+      "type": "object",
+      "properties": {
+        "table": {
+          "$ref": "#/definitions/iceflowTableIdentifier"
+        },
+        "assignments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/iceflowAssignment"
+          }
+        },
+        "predicate": {
+          "$ref": "#/definitions/iceflowExpression"
+        }
+      }
+    },
+    "iceflowWriteRedirect": {
+      "type": "object",
+      "properties": {
+        "table": {
+          "$ref": "#/definitions/iceflowTableIdentifier"
+        },
+        "owner": {
+          "$ref": "#/definitions/iceflowOwner"
+        }
+      }
+    },
+    "protobufAny": {
+      "type": "object",
+      "properties": {
+        "@type": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": {}
+    },
+    "rpcStatus": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "message": {
+          "type": "string"
+        },
+        "details": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/protobufAny"
+          }
+        }
+      }
+    }
+  }
+}
