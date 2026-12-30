@@ -1,0 +1,3 @@
+from { table { table { namespace: "sales" name: "items" } } }
+select { label: "surviving_id" expression { column { field_id: 1 } } }
+select { label: "amount" expression { column { field_id: 2 } } }

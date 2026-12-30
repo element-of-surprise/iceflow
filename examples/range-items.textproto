@@ -1,0 +1,10 @@
+from { table { table { namespace: "sales" name: "items" } } }
+filter {
+  call {
+    function: FUNCTION_GREATER
+    arguments { column { field_id: 1 } }
+    arguments { literal { type { primitive: PRIMITIVE_TYPE_INT64 } integer: 0 } }
+  }
+}
+select { label: "smallest_id" expression { call { function: FUNCTION_MIN arguments { column { field_id: 1 } } } } }
+select { label: "largest_id" expression { call { function: FUNCTION_MAX arguments { column { field_id: 1 } } } } }

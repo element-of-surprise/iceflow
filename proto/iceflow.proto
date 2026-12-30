@@ -1,0 +1,634 @@
+syntax = "proto3";
+
+package iceflow;
+
+option go_package = "github.com/element-of-surprise/iceflow/proto;proto";
+
+import "google/protobuf/timestamp.proto";
+
+service CatalogService {
+  rpc ListTables(ListTablesRequest) returns (ListTablesResponse);
+  rpc DescribeTable(DescribeTableRequest) returns (DescribeTableResponse);
+  rpc InspectSnapshot(InspectSnapshotRequest) returns (InspectSnapshotResponse);
+}
+
+service QueryService {
+  rpc OpenCursor(OpenCursorRequest) returns (OpenCursorResponse);
+  rpc FetchCursor(FetchCursorRequest) returns (FetchCursorResponse);
+  rpc CloseCursor(CloseCursorRequest) returns (CloseCursorResponse);
+  rpc ExecuteQuery(ExecuteQueryRequest) returns (stream ExecuteQueryResponse);
+}
+
+service TransactionService {
+  rpc ExecuteTransaction(ExecuteTransactionRequest) returns (ExecuteTransactionResponse);
+  rpc GetTransactionResult(GetTransactionResultRequest) returns (GetTransactionResultResponse);
+}
+
+service AccessService {
+  rpc InspectAccess(InspectAccessRequest) returns (InspectAccessResponse);
+}
+
+service OwnerService {
+  rpc ResolveOwner(ResolveOwnerRequest) returns (ResolveOwnerResponse);
+}
+
+message TableIdentifier {
+  string namespace = 1;
+  string name = 2;
+}
+
+message Principal {
+  string provider = 1;
+  string tenant_id = 2;
+  string subject_id = 3;
+}
+
+enum TablePermission {
+  TABLE_PERMISSION_UNSPECIFIED = 0;
+  TABLE_PERMISSION_READ = 1;
+  TABLE_PERMISSION_WRITE = 2;
+  TABLE_PERMISSION_READ_WRITE = 3;
+}
+
+message Grant {
+  Principal principal = 1;
+  TablePermission permission = 2;
+}
+
+message Owner {
+  string node_id = 1;
+  string process_incarnation = 2;
+  uint64 replica_id = 3;
+  string endpoint = 4;
+  string generation = 5;
+  uint64 epoch = 6;
+}
+
+message WriteRedirect {
+  TableIdentifier table = 1;
+  Owner owner = 2;
+}
+
+// Error categories mirror the service/errors Category values. A detail without a category is malformed.
+enum ErrorCategory {
+  ERROR_CATEGORY_UNSPECIFIED = 0;
+  ERROR_CATEGORY_REQUEST = 1;
+  ERROR_CATEGORY_AUTHENTICATION = 2;
+  ERROR_CATEGORY_STORAGE = 3;
+  ERROR_CATEGORY_CATALOG = 4;
+  ERROR_CATEGORY_TABLE = 5;
+  ERROR_CATEGORY_QUERY = 6;
+  ERROR_CATEGORY_CONFLICT = 7;
+  ERROR_CATEGORY_RESOURCE = 8;
+  ERROR_CATEGORY_INTERNAL = 9;
+}
+
+// Error details are stable caller branches, not text parsed from status messages.
+// Error kinds mirror the service/errors Type values.
+enum ErrorKind {
+  ERROR_KIND_UNSPECIFIED = 0;
+  ERROR_KIND_INVALID_ARGUMENT = 1;
+  ERROR_KIND_NOT_FOUND = 2;
+  ERROR_KIND_ALREADY_EXISTS = 3;
+  ERROR_KIND_UNAUTHORIZED = 4;
+  ERROR_KIND_PRECONDITION_FAILED = 5;
+  ERROR_KIND_CONCURRENT_COMMIT = 6;
+  ERROR_KIND_CORRUPT_METADATA = 7;
+  ERROR_KIND_UNSUPPORTED_OPERATION = 8;
+  ERROR_KIND_RESOURCE_EXHAUSTED = 9;
+  ERROR_KIND_DEADLINE_EXCEEDED = 10;
+  ERROR_KIND_INDETERMINATE_COMMIT = 11;
+  ERROR_KIND_TEMPORARY_UNAVAILABLE = 12;
+  ERROR_KIND_WRITE_REDIRECT = 13;
+  ERROR_KIND_NO_RAFT_QUORUM = 14;
+  ERROR_KIND_STALE_OWNER = 15;
+  ERROR_KIND_UNSUPPORTED_WRITE_SET = 16;
+  ERROR_KIND_IDEMPOTENCY_MISMATCH = 17;
+  ERROR_KIND_RESULT_EXPIRED = 18;
+  ERROR_KIND_SNAPSHOT_EXPIRED = 19;
+  ERROR_KIND_OBJECT_UNAVAILABLE = 20;
+  ERROR_KIND_CURSOR_EXPIRED = 21;
+  ERROR_KIND_CURSOR_LOST = 22;
+  ERROR_KIND_INVALID_CONSTRAINT = 23;
+  ERROR_KIND_CONSTRAINT_VIOLATION = 24;
+  ERROR_KIND_CONSTRAINT_DEPENDENCY = 25;
+  ERROR_KIND_CASCADE_CONFLICT = 26;
+  ERROR_KIND_INDEX_UNAVAILABLE = 27;
+  ERROR_KIND_UNSUPPORTED_SCHEMA = 28;
+  ERROR_KIND_AMBIGUOUS_ACQUISITION = 29;
+  ERROR_KIND_CANCELED = 30;
+  ERROR_KIND_INTERNAL = 31;
+  ERROR_KIND_UNAUTHENTICATED = 32;
+}
+
+// ErrorDetail is the only Iceflow detail on a failed status. Its category and kind must both be set,
+// and the status code must be the one service/errors assigns to the kind.
+message ErrorDetail {
+  ErrorKind kind = 1;
+  bool permanent = 2;
+  string constraint_id = 3;
+  WriteRedirect redirect = 4;
+  ErrorCategory category = 5;
+}
+
+enum PrimitiveType {
+  PRIMITIVE_TYPE_UNSPECIFIED = 0;
+  PRIMITIVE_TYPE_BOOLEAN = 1;
+  PRIMITIVE_TYPE_INT32 = 2;
+  PRIMITIVE_TYPE_INT64 = 3;
+  PRIMITIVE_TYPE_FLOAT32 = 4;
+  PRIMITIVE_TYPE_FLOAT64 = 5;
+  PRIMITIVE_TYPE_DATE = 6;
+  PRIMITIVE_TYPE_TIME = 7;
+  PRIMITIVE_TYPE_TIMESTAMP = 8;
+  PRIMITIVE_TYPE_TIMESTAMPTZ = 9;
+  PRIMITIVE_TYPE_STRING = 10;
+  PRIMITIVE_TYPE_UUID = 11;
+  PRIMITIVE_TYPE_BINARY = 12;
+}
+
+message DataType {
+  oneof kind {
+    PrimitiveType primitive = 1;
+    DecimalType decimal = 2;
+    uint32 fixed_bytes = 3;
+    StructType structure = 4;
+    ListType list = 5;
+    MapType map = 6;
+  }
+}
+
+message DecimalType {
+  uint32 precision = 1;
+  uint32 scale = 2;
+}
+
+message Field {
+  int32 id = 1;
+  string name = 2;
+  bool required = 3;
+  DataType type = 4;
+  string documentation = 5;
+}
+
+message StructType { repeated Field fields = 1; }
+message ListType { Field element = 1; }
+message MapType {
+  Field key = 1;
+  Field value = 2;
+}
+message Schema {
+  int32 id = 1;
+  repeated Field fields = 2;
+}
+message Null {}
+
+message Scalar {
+  DataType type = 1;
+  oneof value {
+    Null null = 2;
+    bool boolean = 3;
+    sint64 integer = 4;
+    fixed32 float32_bits = 5;
+    fixed64 float64_bits = 6;
+    string decimal = 7;
+    string text = 8;
+    bytes binary = 9;
+    // DATE: signed 32-bit days from 1970-01-01. TIME: microseconds since
+    // midnight in 0..86399999999. TIMESTAMP: signed microseconds from
+    // 1970-01-01 in the timezone-free calendar. TIMESTAMPTZ: signed
+    // microseconds from 1970-01-01T00:00:00Z. Persisted results store these
+    // units; changing them requires an explicit persisted compatibility
+    // decision.
+    sint64 temporal = 10;
+    bytes uuid = 11;
+  }
+}
+
+message Row { repeated Scalar values = 1; }
+message ResultColumn {
+  string label = 1;
+  DataType type = 2;
+}
+message ResultSchema { repeated ResultColumn columns = 1; }
+message Batch {
+  ResultSchema schema = 1;
+  repeated Row rows = 2;
+}
+
+message ColumnReference {
+  string binding = 1;
+  oneof column {
+    string name = 2;
+    int32 field_id = 3;
+  }
+}
+
+enum Function {
+  FUNCTION_UNSPECIFIED = 0;
+  FUNCTION_EQUAL = 1;
+  FUNCTION_NOT_EQUAL = 2;
+  FUNCTION_LESS = 3;
+  FUNCTION_LESS_EQUAL = 4;
+  FUNCTION_GREATER = 5;
+  FUNCTION_GREATER_EQUAL = 6;
+  FUNCTION_AND = 7;
+  FUNCTION_OR = 8;
+  FUNCTION_NOT = 9;
+  FUNCTION_IS_NULL = 10;
+  FUNCTION_IS_NOT_NULL = 11;
+  FUNCTION_ADD = 12;
+  FUNCTION_SUBTRACT = 13;
+  FUNCTION_MULTIPLY = 14;
+  FUNCTION_DIVIDE = 15;
+  FUNCTION_COALESCE = 16;
+  FUNCTION_COUNT = 17;
+  FUNCTION_SUM = 18;
+  FUNCTION_MIN = 19;
+  FUNCTION_MAX = 20;
+  FUNCTION_AVERAGE = 21;
+  FUNCTION_IS_DISTINCT_FROM = 22;
+  FUNCTION_IS_NOT_DISTINCT_FROM = 23;
+}
+
+message Expression {
+  oneof node {
+    ColumnReference column = 1;
+    Scalar literal = 2;
+    Call call = 3;
+  }
+}
+
+message Call {
+  Function function = 1;
+  repeated Expression arguments = 2;
+  bool distinct = 3;
+}
+
+message Scan {
+  TableIdentifier table = 1;
+  string alias = 2;
+}
+
+enum JoinKind {
+  JOIN_KIND_UNSPECIFIED = 0;
+  JOIN_KIND_INNER = 1;
+  JOIN_KIND_LEFT = 2;
+  JOIN_KIND_RIGHT = 3;
+  JOIN_KIND_FULL = 4;
+  JOIN_KIND_CROSS = 5;
+}
+
+message Relation {
+  oneof source {
+    Scan table = 1;
+    Join join = 2;
+    DerivedRelation derived = 3;
+  }
+}
+
+message Join {
+  JoinKind kind = 1;
+  Relation left = 2;
+  Relation right = 3;
+  Expression predicate = 4;
+}
+
+message DerivedRelation {
+  QueryPlan query = 1;
+  string alias = 2;
+}
+
+message Projection {
+  Expression expression = 1;
+  string label = 2;
+}
+
+enum Direction {
+  DIRECTION_UNSPECIFIED = 0;
+  DIRECTION_ASCENDING = 1;
+  DIRECTION_DESCENDING = 2;
+}
+
+enum NullOrder {
+  NULL_ORDER_UNSPECIFIED = 0;
+  NULL_ORDER_FIRST = 1;
+  NULL_ORDER_LAST = 2;
+}
+
+message Ordering {
+  Expression expression = 1;
+  Direction direction = 2;
+  NullOrder nulls = 3;
+}
+
+message QueryPlan {
+  Relation from = 1;
+  repeated Projection select = 2;
+  Expression filter = 3;
+  repeated Expression group_by = 4;
+  Expression having = 5;
+  repeated Ordering order_by = 6;
+  optional uint64 limit = 7;
+  uint64 offset = 8;
+  bool distinct = 9;
+}
+
+message NotNullConstraint { int32 field_id = 1; }
+message CheckConstraint { Expression predicate = 1; }
+message KeyConstraint { repeated int32 field_ids = 1; }
+
+enum ReferenceAction {
+  REFERENCE_ACTION_UNSPECIFIED = 0;
+  REFERENCE_ACTION_NO_ACTION = 1;
+  REFERENCE_ACTION_RESTRICT = 2;
+  REFERENCE_ACTION_CASCADE = 3;
+}
+
+message ForeignKeyConstraint {
+  repeated int32 child_field_ids = 1;
+  string parent_table_uuid = 2;
+  string parent_constraint_id = 3;
+  ReferenceAction on_delete = 4;
+  ReferenceAction on_update = 5;
+}
+
+message Constraint {
+  string id = 1;
+  string name = 2;
+  bool deferrable = 3;
+  bool initially_deferred = 4;
+  oneof definition {
+    NotNullConstraint not_null = 5;
+    CheckConstraint check = 6;
+    KeyConstraint unique = 7;
+    KeyConstraint primary_key = 8;
+    ForeignKeyConstraint foreign_key = 9;
+  }
+}
+
+message TableInfo {
+  TableIdentifier table = 1;
+  string uuid = 2;
+  Schema schema = 3;
+  repeated Constraint constraints = 4;
+  Owner owner = 5;
+}
+
+message SnapshotSelection {
+  oneof selection {
+    bool current = 1;
+    string snapshot_id = 2;
+  }
+}
+
+message SnapshotInfo {
+  string id = 1;
+  string parent_id = 2;
+  uint64 sequence = 3;
+  google.protobuf.Timestamp committed_at = 4;
+}
+
+message ListTablesRequest {
+  string namespace = 1;
+  string page_token = 2;
+  uint32 page_size = 3;
+}
+message ListTablesResponse {
+  repeated TableInfo tables = 1;
+  string next_page_token = 2;
+}
+message DescribeTableRequest {
+  TableIdentifier table = 1;
+  SnapshotSelection snapshot = 2;
+}
+message DescribeTableResponse { TableInfo table = 1; }
+message InspectSnapshotRequest { SnapshotSelection snapshot = 1; }
+message InspectSnapshotResponse { SnapshotInfo snapshot = 1; }
+
+message PageLimits {
+  uint32 rows = 1;
+  uint64 bytes = 2;
+}
+message OpenCursorRequest {
+  QueryPlan plan = 1;
+  SnapshotSelection snapshot = 2;
+  PageLimits limits = 3;
+  google.protobuf.Timestamp deadline = 4;
+}
+message OpenCursorResponse {
+  string handle = 1;
+  string endpoint = 2;
+  string process_incarnation = 3;
+  string snapshot_id = 4;
+  ResultSchema schema = 5;
+  PageLimits limits = 6;
+  google.protobuf.Timestamp expires_at = 7;
+  uint64 next_page = 8;
+}
+message FetchCursorRequest {
+  string handle = 1;
+  uint64 page = 2;
+}
+message FetchCursorResponse {
+  uint64 page = 1;
+  Batch batch = 2;
+  bool eof = 3;
+}
+message CloseCursorRequest { string handle = 1; }
+message CloseCursorResponse {}
+message ExecuteQueryRequest { OpenCursorRequest query = 1; }
+message ExecuteQueryResponse {
+  string snapshot_id = 1;
+  FetchCursorResponse page = 2;
+}
+
+message DataSource {
+  oneof source {
+    Batch rows = 1;
+    QueryPlan query = 2;
+  }
+}
+// CreateTable creates a table. initial_acl states the table's complete initial ACL, including an explicitly empty
+// one, and authorization requires it. A request may not set both initial_acl and the deprecated acl field.
+message CreateTable {
+  TableIdentifier table = 1;
+  Schema schema = 2;
+  repeated Constraint constraints = 3;
+  // Deprecated: set initial_acl. acl cannot tell an empty ACL from an absent one, so it stays only so that commands
+  // recorded before initial_acl existed still decode with identical bytes. Authorization rejects a CreateTable that
+  // sets only acl, even for an administrator.
+  repeated Grant acl = 4 [deprecated = true];
+  InitialACL initial_acl = 5;
+}
+// InitialACL is the complete ACL a created table starts with. Its presence states the ACL explicitly, so an empty
+// grants list creates a table that only administrators can use.
+message InitialACL { repeated Grant grants = 1; }
+message DropTable { TableIdentifier table = 1; }
+message Append {
+  TableIdentifier table = 1;
+  DataSource source = 2;
+}
+message Assignment {
+  int32 field_id = 1;
+  Expression value = 2;
+}
+message Update {
+  TableIdentifier table = 1;
+  repeated Assignment assignments = 2;
+  Expression predicate = 3;
+}
+message Delete {
+  TableIdentifier table = 1;
+  Expression predicate = 2;
+}
+enum MatchKind {
+  MATCH_KIND_UNSPECIFIED = 0;
+  MATCH_KIND_MATCHED = 1;
+  MATCH_KIND_NOT_MATCHED_BY_TARGET = 2;
+  MATCH_KIND_NOT_MATCHED_BY_SOURCE = 3;
+}
+message MergeUpdate { repeated Assignment assignments = 1; }
+message MergeInsert { repeated Assignment assignments = 1; }
+message MergeWhen {
+  MatchKind match = 1;
+  Expression condition = 2;
+  oneof action {
+    MergeUpdate update = 3;
+    Null delete = 4;
+    MergeInsert insert = 5;
+  }
+}
+message Merge {
+  TableIdentifier table = 1;
+  DataSource source = 2;
+  Expression predicate = 3;
+  repeated MergeWhen when = 4;
+  // Required for execution: selects the persisted non-deferrable key of the exact target table.
+  // Older requests without this reference retain their original encoding; no key may be inferred for them.
+  ConstraintReference target_key = 5;
+}
+message RenameColumn {
+  int32 field_id = 1;
+  string name = 2;
+}
+message PromoteColumn {
+  int32 field_id = 1;
+  DataType type = 2;
+}
+message ReorderColumns { repeated int32 field_ids = 1; }
+message SchemaChange {
+  oneof change {
+    Field add = 1;
+    int32 drop_field_id = 2;
+    RenameColumn rename = 3;
+    PromoteColumn promote = 4;
+    ReorderColumns reorder = 5;
+  }
+}
+message EvolveSchema {
+  TableIdentifier table = 1;
+  repeated SchemaChange changes = 2;
+}
+message AddConstraint {
+  TableIdentifier table = 1;
+  Constraint constraint = 2;
+}
+message ConstraintReference {
+  string table_uuid = 1;
+  string constraint_id = 2;
+}
+message DropConstraint { ConstraintReference constraint = 1; }
+enum ConstraintMode {
+  CONSTRAINT_MODE_UNSPECIFIED = 0;
+  CONSTRAINT_MODE_IMMEDIATE = 1;
+  CONSTRAINT_MODE_DEFERRED = 2;
+}
+message SetConstraintMode {
+  repeated ConstraintReference constraints = 1;
+  ConstraintMode mode = 2;
+}
+message Restore {
+  TableIdentifier table = 1;
+  string source_snapshot_id = 2;
+  string source_table_uuid = 3;
+}
+message Operation {
+  oneof operation {
+    CreateTable create = 1;
+    DropTable drop = 2;
+    Append append = 3;
+    Update update = 4;
+    Delete delete = 5;
+    Merge merge = 6;
+    EvolveSchema evolve = 7;
+    AddConstraint add_constraint = 8;
+    DropConstraint drop_constraint = 9;
+    SetConstraintMode constraint_mode = 10;
+    Restore restore = 11;
+    QueryPlan query = 12;
+  }
+}
+message ResultProjection {
+  uint32 operation = 1;
+  QueryPlan query = 2;
+}
+message ExecuteTransactionRequest {
+  uint32 version = 1;
+  string idempotency_key = 2;
+  repeated TableIdentifier read_set = 3;
+  repeated TableIdentifier write_set = 4;
+  repeated Operation operations = 5;
+  repeated ResultProjection results = 6;
+  google.protobuf.Timestamp deadline = 7;
+}
+message Pending {}
+message Committed {
+  string snapshot_id = 1;
+  uint64 sequence = 2;
+}
+message Uncommitted { ErrorDetail reason = 1; }
+message Conflicted { string current_snapshot_id = 1; }
+message Indeterminate {}
+message PublicationOutcome {
+  oneof outcome {
+    Committed committed = 1;
+    Uncommitted definitively_uncommitted = 2;
+    Conflicted conflicted = 3;
+    Indeterminate indeterminate = 4;
+  }
+}
+message ReadComplete { string snapshot_id = 1; }
+message ExecutionResult {
+  string transaction_id = 1;
+  uint64 attempt_id = 2;
+  oneof state {
+    Pending pending = 3;
+    PublicationOutcome publication = 4;
+    ReadComplete read_complete = 5;
+  }
+  repeated Batch results = 6;
+  bool result_expired = 7;
+}
+message ExecuteTransactionResponse { ExecutionResult result = 1; }
+message GetTransactionResultRequest {
+  string idempotency_key = 1;
+  // Request only the durable state, never stored rows. The catalog-only
+  // profile accepts this form only for the authenticated caller's supported outcomes.
+  bool outcome_only = 2;
+}
+message GetTransactionResultResponse { ExecutionResult result = 1; }
+message InspectAccessRequest {
+  TableIdentifier table = 1;
+  string namespace = 2;
+}
+message InspectAccessResponse {
+  Principal principal = 1;
+  TablePermission permission = 2;
+  bool create = 3;
+  bool restore = 4;
+  bool references = 5;
+  bool administrator = 6;
+}
+message ResolveOwnerRequest { TableIdentifier table = 1; }
+message ResolveOwnerResponse { Owner owner = 1; }

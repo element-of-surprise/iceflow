@@ -1,0 +1,4 @@
+fields { id: 1 name: "item_id" required: true type { primitive: PRIMITIVE_TYPE_INT64 } }
+fields { id: 2 name: "label" type { primitive: PRIMITIVE_TYPE_STRING } }
+fields { id: 3 name: "active" type { primitive: PRIMITIVE_TYPE_BOOLEAN } }
+fields { id: 4 name: "units" type { primitive: PRIMITIVE_TYPE_INT32 } }

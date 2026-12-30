@@ -1,0 +1,5 @@
+from { table { table { namespace: "sales" name: "items" } } }
+select { label: "item_id" expression { column { field_id: 1 } } }
+select { label: "label" expression { column { field_id: 2 } } }
+order_by { expression { column { field_id: 1 } } direction: DIRECTION_ASCENDING nulls: NULL_ORDER_FIRST }
+order_by { expression { column { field_id: 2 } } direction: DIRECTION_ASCENDING nulls: NULL_ORDER_FIRST }

@@ -1,0 +1,665 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta http-equiv="Content-Security-Policy" content="connect-src 'none'; font-src 'none'; frame-src 'none'; img-src 'none'; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>service/catalog &mdash; interactive guide &middot; Iceflow</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <p class="eyebrow"><span class="eyebrow-mark" aria-hidden="true"></span>Iceflow &middot; <code>service/catalog</code></p>
+      <h1>The catalog package, explained</h1>
+      <p class="lede">
+        <code>catalog</code> is the Blob-backed authority for what has been committed. It keeps an authenticated
+        current pointer over immutable, hash-linked snapshots, durable per-transaction records that let any process
+        prove what happened, lifetime registrations that keep in-use data alive, and deletion-fenced garbage collection.
+        It does <strong>not</strong> execute SQL, read table data or choose a leader.
+      </p>
+      <p class="notice" role="note">
+        <span class="notice-tag">Educational page</span>
+        Interactive parts are deterministic JavaScript illustrations of the current source. They do not run catalog
+        operations, touch Blob storage or make network requests.
+      </p>
+    </div>
+    <nav class="site-nav" aria-label="Page sections">
+      <ul class="wrap">
+        <li><a href="#overview">Overview</a></li>
+        <li><a href="#layout">Blob layout</a></li>
+        <li><a href="#lifecycles">Lifecycles</a></li>
+        <li><a href="#outcomes">Outcomes</a></li>
+        <li><a href="#gc">GC &amp; tombstones</a></li>
+        <li><a href="#api">API explorer</a></li>
+        <li><a href="#boundaries">Boundaries</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <noscript>
+    <p class="wrap noscript">The overview, outcome reference, boundaries and sources work without JavaScript. The layout
+      map, lifecycle stepper, resolution explorer, GC simulator and API explorer need JavaScript enabled.</p>
+  </noscript>
+
+  <main id="main" tabindex="-1">
+    <!-- 1. Overview -->
+    <section id="overview" class="section" aria-labelledby="overview-title">
+      <div class="wrap">
+        <h2 id="overview-title"><span class="section-num" aria-hidden="true">01</span>What the package is</h2>
+        <p class="section-intro">
+          One rule shapes everything: <strong>durable records are the authority</strong>. A <code>Store</code> holds no
+          authority across calls. Every operation rereads the mutable records that decide it, such as the current
+          pointer, status and lifetimes, and proves them from storage. It may reuse immutable records it has already
+          verified, but only after checking their identity. So any process, including one started after a crash, can
+          reach the same conclusion.
+        </p>
+
+        <div class="pillars">
+          <article class="pillar">
+            <h3><span class="pillar-icon" aria-hidden="true">&#8635;</span>Publication is one conditional write</h3>
+            <p>A writer's work becomes visible only when <code>catalog/current.pb</code> is replaced If-Match its base
+              ETag under a pointer lease. Preparing a proposal publishes nothing.</p>
+            <p class="pillar-types"><code>Prepare</code> <code>Commit</code> <code>View</code></p>
+          </article>
+          <article class="pillar">
+            <h3><span class="pillar-icon" aria-hidden="true">&sect;</span>Durable evidence decides outcomes</h3>
+            <p>Each transaction has a deterministic directory holding its identity, status and per-attempt records. A
+              lost reply is resolved from that evidence, never guessed.</p>
+            <p class="pillar-types"><code>Identify</code> <code>ResolveTransaction</code> <code>Lookup</code></p>
+          </article>
+          <article class="pillar">
+            <h3><span class="pillar-icon" aria-hidden="true">&#9673;</span>Lifetimes protect what is in use</h3>
+            <p>Cursors, durable reads and writers register in <code>control/lifetimes.pb</code>. A live registration
+              protects its root snapshots' closure and its output prefixes.</p>
+            <p class="pillar-types"><code>Reserve</code> <code>Pin</code> <code>Renew</code> <code>Release</code></p>
+          </article>
+          <article class="pillar">
+            <h3><span class="pillar-icon" aria-hidden="true">&dagger;</span>Deletion is fenced and permanent</h3>
+            <p>GC seals an immutable sweep plan before anything is deleted, deletes only at recorded ETags, and the plan
+              tombstones its names forever.</p>
+            <p class="pillar-types"><code>FenceDeletion</code> <code>CompleteDeletion</code> <code>SealedDeletions</code></p>
+          </article>
+        </div>
+
+        <h3 class="subhead">Where it sits</h3>
+        <div class="sits" role="group" aria-label="Package relationships">
+          <div class="sits-row">
+            <p class="sits-label">Import catalog <span class="badge badge-stub">operations still blueprint</span></p>
+            <ul class="sits-pkgs">
+              <li><code>service</code> (composition)</li><li><code>transaction</code></li><li><code>query</code></li>
+              <li><code>mutation</code></li><li><code>cluster</code></li><li><code>maintenance</code></li>
+              <li><code>authorize</code> (access checker implemented)</li>
+            </ul>
+          </div>
+          <p class="sits-arrow" aria-hidden="true">&darr;</p>
+          <div class="sits-core">
+            <div class="sits-self">
+              <p class="sits-name"><code>service/catalog</code> <span class="badge badge-impl">Blob-backed runtime</span></p>
+              <p>Catalog format, validation and CAS: genesis, identity, reservations, registrations, durable admission,
+                publication, outcome resolution, read completion and deletion-fenced GC.</p>
+            </div>
+            <div class="sits-providers">
+              <p class="sits-label">Required at <code>New</code>, no permissive default</p>
+              <ul class="sits-pkgs">
+                <li><code>Signatures</code></li><li><code>Access</code></li><li><code>Publishers</code></li>
+                <li><code>Closure</code></li><li><code>Control</code> dispatcher</li><li><code>ClockPolicy</code></li>
+              </ul>
+              <p class="sits-note">Only <code>Access</code> has a production implementation,
+                <code>service/authorize.Access</code>. Tests use in-package fakes.</p>
+            </div>
+          </div>
+          <p class="sits-arrow" aria-hidden="true">&darr;</p>
+          <div class="sits-row">
+            <p class="sits-label">Depends on</p>
+            <ul class="sits-pkgs">
+              <li><code>model</code>: immutable values and handles</li>
+              <li><code>proto/storage</code>: persisted records</li>
+              <li><code>blob</code>: ETag, lease and object types</li>
+              <li><code>auth</code>, <code>errors</code></li>
+            </ul>
+          </div>
+        </div>
+        <p class="hint">All Blob I/O goes through the control client attached at <code>New</code>; Azure SDK types stay
+          inside <code>service/blob</code>. Shared value types are explained in the
+          <a href="../../../model/docs/interactive/index.html">model package guide</a>.</p>
+
+        <h3 class="subhead">Three kinds of state</h3>
+        <div class="table-wrap">
+          <table class="id-table">
+            <caption class="visually-hidden">The three kinds of state catalog handles and which one is authoritative</caption>
+            <thead>
+              <tr><th scope="col">Kind</th><th scope="col">Examples</th><th scope="col">Authority</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">Persisted records</th>
+                <td><code>CurrentRecord</code>, <code>SnapshotRecord</code>, <code>StatusRecord</code>,
+                  <code>LifetimesRecord</code>, <code>SweepRecord</code></td>
+                <td><strong>The only authority.</strong> Immutable records are created once and never replaced. The three
+                  mutable ones (<code>current.pb</code>, <code>status.pb</code>, <code>lifetimes.pb</code>) are
+                  replaced only If-Match the ETag they were read at.</td></tr>
+              <tr><th scope="row">Model values</th>
+                <td><code>ImCatalogSnapshot</code>, <code>Registration</code>, <code>PublicationTicket</code>,
+                  <code>PreparedProposal</code>, <code>TransactionResult</code></td>
+                <td>Immutable values and handles returned to callers. A handle does not prove liveness; its durable
+                  record does.</td></tr>
+              <tr><th scope="row">Local caches</th>
+                <td>verified chain head, generation records, snapshot links, tombstone index, history frontiers, lane
+                  leases</td>
+                <td><strong>Accelerators only.</strong> Hits are still checked against the durable identity they claim,
+                  and a restart only loses speed, never correctness.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 class="subhead">Identifiers it uses</h3>
+        <div class="table-wrap">
+          <table class="id-table">
+            <caption class="visually-hidden">Shape and meaning of each identifier catalog uses</caption>
+            <thead>
+              <tr><th scope="col">Type</th><th scope="col">Shape</th><th scope="col">Remember</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row"><code>TransactionID</code></th><td>string, lowercase hex SHA-256</td>
+                <td>Catalog derives it from scope, principal and idempotency key, so the same key from the same
+                  principal within the same catalog scope always names the same <code>transactions/&lt;id&gt;/</code>
+                  directory. Not a UUID, and it stays a string: every SHA, even all zeros, names a transaction.</td></tr>
+              <tr><th scope="row"><code>AttemptID</code></th><td><code>uint64</code> from 1</td>
+                <td>Allocated by <code>Reserve</code> (writers) or <code>Pin</code> (durable reads). 0 means none.</td></tr>
+              <tr><th scope="row"><code>SnapshotID</code> &middot; <code>TableID</code> &middot; <code>GenerationID</code></th>
+                <td><code>uuid.UUID</code>; zero is the nil UUID</td>
+                <td>Distinct types over <code>uuid.UUID</code>. The zero ID means none, and its <code>String()</code>
+                  is <code>""</code>. Stored text must be canonical lowercase non-nil UUID text, or the record is
+                  corrupt.</td></tr>
+              <tr><th scope="row"><code>RegistrationID</code></th><td><code>uuid.UUID</code>; zero is the nil UUID</td>
+                <td>Names one entry in the lifetime registry.</td></tr>
+              <tr><th scope="row"><code>Digest</code></th><td><code>[32]byte</code></td>
+                <td>Every value is valid. <strong>All zeros is still a digest</strong>, not &ldquo;absent&rdquo;.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="hint">These are the current definitions in <code>model.go</code>.</p>
+
+        <aside class="callout callout-time" aria-labelledby="time-title">
+          <h3 id="time-title">Two kinds of time</h3>
+          <p><strong>Server time is an interval.</strong> A fresh response's second-granular <code>Date</code>, the local
+            round trip and the <code>ClockPolicy</code> error bounds give an interval <code>[Lo, Hi]</code> the server
+            clock certainly read. Something is <em>certainly expired</em> when <code>Lo</code> is after it and
+            <em>certainly unexpired</em> when <code>Hi</code> is before it. An uncertain time grants nothing: not usable
+            does not mean expired.</p>
+          <p><strong>Holder-local stop instants are not server time.</strong> <code>Registration.ExpiresAt</code> and
+            <code>PublicationTicket.ExpiresAt</code> tell this process (named by its <code>Incarnation</code> UUID)
+            when to stop its own I/O. The expiry stored in the registry is judged only against a server interval.</p>
+        </aside>
+
+        <aside class="callout" aria-labelledby="status-title">
+          <h3 id="status-title">What is implemented, and what is proven</h3>
+          <p>The 94-file package has a Blob-backed runtime and snapshot codec. <code>make test-catalog</code>
+            (<code>go test -race ./service/catalog</code>) runs it against an in-package fake Blob, fake policy
+            providers and a control harness, including concurrent, lost-acknowledgement and abandoned-attempt
+            interleavings. That is <strong>contract evidence, not production acceptance</strong>: there is no production
+            signature, publisher, closure or control-dispatch provider or server clock policy,
+            <code>service.New</code> refuses to compose without them, and live Azure/provider acceptance is a separate
+            release gate. The packages that call catalog are still blueprints, and DESIGN.md states that the service
+            cannot execute workloads.</p>
+        </aside>
+      </div>
+    </section>
+
+    <!-- 2. Layout -->
+    <section id="layout" class="section section-alt" aria-labelledby="layout-title">
+      <div class="wrap">
+        <h2 id="layout-title"><span class="section-num" aria-hidden="true">02</span>The Blob layout</h2>
+        <p class="section-intro">
+          Every name lives under one scope: an account, a container and an optional prefix. A record's location is
+          <code>az://&lt;container&gt;/&lt;escaped name&gt;</code>. Pick a name to see what it holds, who writes it and
+          whether it ever changes.
+        </p>
+        <p class="legend">
+          <span class="badge kind-mut">Mutable, conditional</span>
+          <span class="badge kind-imm">Immutable</span>
+          <span class="badge kind-lease">Lease anchor</span>
+          <span class="badge kind-ext">Written outside catalog</span>
+        </p>
+
+        <div class="layout-explorer">
+          <div class="panel layout-tree-wrap">
+            <p class="tree-root"><code>&lt;prefix&gt;/</code></p>
+            <div id="layout-tree" class="layout-tree" role="group" aria-label="Catalog blob names"
+                 aria-describedby="layout-keys">
+              <!-- Rendered by app.js -->
+            </div>
+            <p class="hint" id="layout-keys">Use <kbd>&uarr;</kbd> <kbd>&darr;</kbd> <kbd>Home</kbd> <kbd>End</kbd> to
+              move between names, then <kbd>Enter</kbd> to open one.</p>
+          </div>
+          <article class="panel layout-detail" id="layout-detail" aria-labelledby="layout-detail-title">
+            <!-- Rendered by app.js -->
+          </article>
+        </div>
+        <p class="visually-hidden" id="layout-status" role="status" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <!-- 3. Lifecycles -->
+    <section id="lifecycles" class="section" aria-labelledby="lifecycles-title">
+      <div class="wrap">
+        <h2 id="lifecycles-title"><span class="section-num" aria-hidden="true">03</span>Lifecycles, step by step</h2>
+        <p class="section-intro">
+          Three ways to use the catalog. Each step names the exported call, the kind of section it runs in, the records
+          it writes and the state it leaves behind. Executing the work itself happens outside catalog.
+        </p>
+        <p class="sim-label" role="note"><span class="sim-tag">Illustration</span> A guided reading of the current
+          source, not a trace of running code. Failure paths are summarized; the outcome explorer below covers commit
+          ambiguity.</p>
+
+        <div class="sections-key">
+          <p><span class="badge sec-none">No gate</span> reads and immutable creates only.</p>
+          <p><span class="badge sec-gate">Gate-only</span> holds a 15&nbsp;s non-renewed lease on
+            <code>control/lifetimes.pb</code>.</p>
+          <p><span class="badge sec-paired">Paired</span> gate plus a 60&nbsp;s lease on <code>catalog/current.pb</code>,
+            within <code>PairedSection</code>.</p>
+        </div>
+
+        <fieldset class="path-picker">
+          <legend>Choose a path</legend>
+          <div class="path-options" id="lc-paths">
+            <!-- Rendered by app.js -->
+          </div>
+        </fieldset>
+
+        <div class="stepper">
+          <nav class="step-nav" aria-label="Lifecycle steps">
+            <ol id="lc-steps" class="step-list"></ol>
+          </nav>
+          <article class="panel step-detail" id="lc-detail" aria-labelledby="lc-detail-title">
+            <!-- Rendered by app.js -->
+          </article>
+        </div>
+        <div class="step-controls">
+          <button type="button" class="btn" id="lc-prev"><span aria-hidden="true">&larr;</span> Previous</button>
+          <p class="step-status" id="lc-status" role="status" aria-live="polite"></p>
+          <button type="button" class="btn btn-primary" id="lc-next">Next <span aria-hidden="true">&rarr;</span></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Outcomes -->
+    <section id="outcomes" class="section section-alt" aria-labelledby="outcomes-title">
+      <div class="wrap">
+        <h2 id="outcomes-title"><span class="section-num" aria-hidden="true">04</span>Publication outcomes</h2>
+        <p class="section-intro">
+          A publication ends in one of three definite outcomes, or stays <code>Indeterminate</code> until evidence
+          settles it. Indeterminate is not failure: it means nothing yet proves which way the conditional write went.
+        </p>
+
+        <div class="outcome-grid">
+          <article class="oc-card oc-ok">
+            <h3><code>Committed</code></h3>
+            <p class="oc-carries"><code>Snapshot</code>, <code>Sequence</code>, <code>Result</code></p>
+            <p><strong>Proof:</strong> the attempt's snapshot is on the authenticated ancestry, or its terminal status
+              holds a verified <code>commit_ack</code> or <code>fence_evidence</code>.</p>
+            <p><strong>Then:</strong> use it. The same key resolves to the same outcome; a new attempt is refused.</p>
+          </article>
+          <article class="oc-card oc-neutral">
+            <h3><code>Uncommitted</code></h3>
+            <p class="oc-carries"><code>Reason</code> (<code>ErrorKind</code>)</p>
+            <p><strong>Proof:</strong> a fence found the pointer still at the base, or the attempt never held a
+              capability, or its admission failed.</p>
+            <p><strong>Then:</strong> a new attempt of the same transaction may be authorized.</p>
+          </article>
+          <article class="oc-card oc-warn">
+            <h3><code>Conflicted</code></h3>
+            <p class="oc-carries"><code>Current</code></p>
+            <p><strong>Proof:</strong> a fence found another snapshot succeeding the base that does not publish this
+              attempt.</p>
+            <p><strong>Then:</strong> retrying needs full execution on a fresh base.</p>
+          </article>
+          <article class="oc-card oc-bad">
+            <h3><code>Indeterminate</code></h3>
+            <p class="oc-carries"><code>Evidence</code> (the capability's proposal)</p>
+            <p><strong>Proof:</strong> none yet. Usually returned with a retryable <code>IndeterminateCommit</code>
+              error; it may instead come with the caller&rsquo;s context error, or an error reading or verifying the
+              evidence.</p>
+            <p><strong>Then:</strong> poll <code>ResolveTransaction</code> or <code>Lookup</code>. <strong>Never</strong>
+              repeat the work under another key.</p>
+          </article>
+        </div>
+
+        <h3 class="subhead" id="rs-title">Resolution explorer</h3>
+        <p class="sim-label" role="note"><span class="sim-tag">Simulation</span> Pick what happened; the panel follows the
+          order of <code>Commit</code> and the <code>ResolveTransaction</code> state machine in
+          <code>outcome.go</code>. It is a deterministic illustration, not the Go code.</p>
+
+        <div class="resolver">
+          <form class="panel resolver-controls" id="rs-form" aria-labelledby="rs-title">
+            <!-- Rendered by app.js -->
+          </form>
+          <article class="panel resolver-result" id="rs-result" aria-labelledby="rs-result-title">
+            <!-- Rendered by app.js -->
+          </article>
+        </div>
+        <p class="visually-hidden" id="rs-status" role="status" aria-live="polite"></p>
+
+        <h3 class="subhead">Attempt phases and outcomes in <code>status.pb</code></h3>
+        <div class="table-wrap">
+          <table class="id-table phase-table">
+            <caption class="visually-hidden">Each attempt phase and outcome, its mode, the evidence it must carry and
+              whether the current runtime writes it</caption>
+            <thead>
+              <tr><th scope="col">Phase / outcome</th><th scope="col">Mode</th><th scope="col">Evidence carried</th>
+                <th scope="col">Written by the current runtime</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row"><code>ADMITTING</code> / pending</th><td>both</td><td>none</td>
+                <td>Yes: <code>Reserve</code>, or a durable read's <code>Pin</code></td></tr>
+              <tr><th scope="row"><code>NEW</code> / pending</th><td>both</td><td>execution</td>
+                <td>Yes: <code>Pin</code></td></tr>
+              <tr><th scope="row"><code>PREPARED</code> / pending</th><td>publication</td>
+                <td>execution, capability (<code>may_publish</code>)</td><td>Yes: <code>Prepare</code></td></tr>
+              <tr><th scope="row"><code>COMMITTING</code> / pending</th><td>publication</td>
+                <td>execution, capability (<code>may_publish</code>)</td>
+                <td>Yes: <code>Commit</code>, before the lease ID is sent</td></tr>
+              <tr><th scope="row"><code>TERMINAL</code> / <code>COMMITTED</code></th><td>publication</td>
+                <td>execution, capability, result, and exactly one of <code>commit_ack</code> or
+                  <code>fence_evidence</code></td><td>Yes: <code>Commit</code> or a fence</td></tr>
+              <tr><th scope="row"><code>TERMINAL</code> / <code>DEFINITIVELY_UNCOMMITTED</code></th><td>publication</td>
+                <td>execution, <code>fence_evidence</code>, reason, optional capability</td><td>Yes: a fence</td></tr>
+              <tr><th scope="row"><code>TERMINAL</code> / <code>CONFLICTED</code></th><td>publication</td>
+                <td>execution, <code>fence_evidence</code>, optional capability</td><td>Yes: a fence</td></tr>
+              <tr><th scope="row"><code>TERMINAL</code> / <code>READ_COMPLETE</code></th><td>read-only</td>
+                <td>execution, result, <code>read_completion</code></td><td>Yes: <code>CompleteRead</code></td></tr>
+              <tr><th scope="row"><code>TERMINAL</code> / <code>READ_FAILED</code></th><td>read-only</td>
+                <td>execution, reason, <code>read_stop</code></td><td>Yes: <code>Release</code> with a cause</td></tr>
+              <tr><th scope="row"><code>TERMINAL</code> / <code>ADMISSION_FAILED</code></th><td>both</td><td>reason</td>
+                <td>Yes: resolving an <code>ADMITTING</code> attempt</td></tr>
+              <tr class="row-reserved"><th scope="row"><code>EXECUTING</code>, <code>STOPPING</code>,
+                <code>RESOLVING</code>, stored <code>INDETERMINATE</code></th><td>schema</td>
+                <td>as <code>storage.proto</code> specifies</td>
+                <td><span class="badge badge-stub">Schema only</span> validated and handled when read, never written
+                  today</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="hint"><code>active_attempt</code> is present exactly when one attempt is nonterminal. After
+          <code>Identify</code> creates it, <code>status.pb</code> is replaced only inside a gate section, at the next
+          <code>revision</code>. <code>ADMISSION_FAILED</code> resolves to <code>Uncommitted</code>.</p>
+      </div>
+    </section>
+
+    <!-- 5. GC -->
+    <section id="gc" class="section" aria-labelledby="gc-title">
+      <div class="wrap">
+        <h2 id="gc-title"><span class="section-num" aria-hidden="true">05</span>Garbage collection and tombstones</h2>
+        <p class="section-intro">
+          GC never trusts a nominated candidate. A pass freezes everything that might still need an object, proves each
+          candidate is outside all of it and settled, and seals an immutable plan. Only a separate call deletes, and only
+          at the exact ETag the plan recorded.
+        </p>
+
+        <ol class="gc-flow">
+          <li><h3><code>FenceDeletion</code></h3>
+            <p>Takes the 60&nbsp;s worker lease <code>maintenance/gc-lease</code> and runs the whole pass in one
+              non-renewed span. Lists each candidate itself; digest and size must match the nomination.</p></li>
+          <li><h3>Freeze, then seal</h3>
+            <p>In a paired section with the pointer unchanged: roots are the head, ancestors whose history window may be
+              open, and every live registration (or expired one whose attempt is not confirmed terminal). The plan,
+              its candidates and roots manifests are created, then the registry gains a <code>SEALED</code> reference by
+              CAS. Nothing is deleted.</p></li>
+          <li><h3><code>CompleteDeletion</code></h3>
+            <p>Renews the worker lease before each delete, deletes If-Match the sealed ETag (already gone is fine,
+              another ETag is corruption) and records the plan <code>COMPLETE</code> under a fresh gate.</p></li>
+          <li><h3>Tombstones are permanent</h3>
+            <p>The registry never drops a sweep reference. <code>Pin</code>, <code>Renew</code>, <code>Prepare</code>,
+              <code>Commit</code> and <code>CompleteRead</code> refuse a closure or output prefix holding a tombstoned
+              name. <code>SealedDeletions</code> lists incomplete plans for recovery.</p></li>
+        </ol>
+
+        <h3 class="subhead" id="gc-sim-title">Eligibility simulator</h3>
+        <p class="sim-label" role="note"><span class="sim-tag">Simplified simulation</span> Toy minutes on a 0&ndash;120
+          scale. It applies the eligibility rules of <code>gc.go</code> (<code>expiry</code>, <code>abandoned</code>,
+          <code>collectible</code>) to one candidate; listing, ancestry, closure resolution and sealing limits are
+          assumed to succeed. It is not a GC run.</p>
+
+        <div class="gc-sim">
+          <form class="panel gc-controls" id="gc-form" aria-labelledby="gc-sim-title">
+            <div class="gc-presets">
+              <p class="filters-label" id="gc-presets-label">Try a scenario</p>
+              <div class="chips" role="group" aria-labelledby="gc-presets-label" id="gc-presets">
+                <!-- Rendered by app.js -->
+              </div>
+            </div>
+
+            <fieldset class="field-group">
+              <legend>Nominated candidate</legend>
+              <div class="choice-list" id="gc-kind">
+                <!-- Rendered by app.js -->
+              </div>
+            </fieldset>
+
+            <fieldset class="field-group" id="gc-evidence-group">
+              <legend>Attempt's terminal status</legend>
+              <div class="field">
+                <label for="gc-evidence">Evidence</label>
+                <select id="gc-evidence">
+                  <option value="verified">Terminal, evidence verifies</option>
+                  <option value="nonterminal">Not terminal yet</option>
+                  <option value="unavailable">Temporarily unreadable</option>
+                  <option value="invalid">Missing or mismatched</option>
+                </select>
+              </div>
+              <div class="field" id="gc-outcome-field">
+                <label for="gc-outcome">Recorded outcome (no result)</label>
+                <select id="gc-outcome">
+                  <option value="uncommitted">DEFINITIVELY_UNCOMMITTED (fence)</option>
+                  <option value="conflicted">CONFLICTED (fence)</option>
+                  <option value="readfailed">READ_FAILED (read stop)</option>
+                  <option value="admission">ADMISSION_FAILED</option>
+                </select>
+              </div>
+            </fieldset>
+
+            <fieldset class="field-group">
+              <legend>Protection found by the freeze</legend>
+              <div class="check"><input type="checkbox" id="gc-frozen"><label for="gc-frozen">A frozen root's closure
+                names it</label></div>
+              <div class="check"><input type="checkbox" id="gc-prefix"><label for="gc-prefix">It lies under a protected
+                output prefix</label></div>
+              <div class="check"><input type="checkbox" id="gc-buried"><label for="gc-buried">A sealed plan already holds
+                it</label></div>
+            </fieldset>
+
+            <fieldset class="field-group">
+              <legend>Times (toy minutes)</legend>
+              <div id="gc-ranges">
+                <!-- Rendered by app.js -->
+              </div>
+              <p class="hint">The settle margin stands for the 1&nbsp;s <code>Date</code> quantum plus
+                <code>ServerTimeError</code>; here it is fixed at 2.</p>
+            </fieldset>
+            <button type="button" class="btn btn-quiet" id="gc-reset">Reset simulator</button>
+          </form>
+
+          <article class="panel gc-result" id="gc-result" aria-labelledby="gc-result-title">
+            <!-- Rendered by app.js -->
+          </article>
+        </div>
+        <p class="visually-hidden" id="gc-status" role="status" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <!-- 6. API explorer -->
+    <section id="api" class="section section-alt" aria-labelledby="api-title">
+      <div class="wrap">
+        <h2 id="api-title"><span class="section-num" aria-hidden="true">06</span>API and concept explorer</h2>
+        <p class="section-intro">
+          Search exported calls, types, records and the ideas behind them. Each entry links to its source.
+          <strong>Curated, not exhaustive:</strong> argument structs and internals are included only where they teach
+          something.
+        </p>
+
+        <div class="explorer">
+          <div class="explorer-controls">
+            <div class="search">
+              <label for="api-search">Search names, notes and records</label>
+              <div class="search-row">
+                <input id="api-search" type="search" autocomplete="off" spellcheck="false"
+                       placeholder="e.g. lease, tombstone, deadline, CAS" aria-describedby="api-search-hint">
+                <button type="button" class="btn btn-quiet" id="api-clear">Clear</button>
+              </div>
+              <p class="hint" id="api-search-hint">Every word must match. Press <kbd>/</kbd> to jump here and
+                <kbd>Esc</kbd> to clear.</p>
+            </div>
+            <div class="filters">
+              <p class="filters-label" id="api-filters-label">Area</p>
+              <div class="chips" id="api-filters" role="group" aria-labelledby="api-filters-label">
+                <!-- Rendered by app.js -->
+              </div>
+            </div>
+            <p class="result-count" id="api-count" role="status" aria-live="polite"></p>
+          </div>
+
+          <div class="explorer-body">
+            <nav class="type-results" id="api-results" aria-label="Matching entries">
+              <!-- Rendered by app.js -->
+            </nav>
+            <article class="panel type-detail" id="api-detail" aria-labelledby="api-detail-title">
+              <!-- Rendered by app.js -->
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. Boundaries -->
+    <section id="boundaries" class="section" aria-labelledby="boundaries-title">
+      <div class="wrap">
+        <h2 id="boundaries-title"><span class="section-num" aria-hidden="true">07</span>Where catalog stops</h2>
+        <p class="section-intro">
+          Catalog verifies and records. Everything below belongs to another package, a provider, or work that has not
+          been done.
+        </p>
+        <ul class="not-owned">
+          <li><span class="x" aria-hidden="true">&times;</span><div><strong>Executing queries and mutations.</strong>
+            Catalog checks the plan, candidate, inventory, validation receipt and result an executor produces; it runs
+            no SQL and does not import DuckDB. <span class="owner">transaction, query, mutation, engine (blueprint)</span></div></li>
+          <li><span class="x" aria-hidden="true">&times;</span><div><strong>Reading or writing table data.</strong>
+            It records upload intents and protects output prefixes; executors upload Parquet, Iceberg and index
+            objects. <span class="owner">tableio, engine (blueprint)</span></div></li>
+          <li><span class="x" aria-hidden="true">&times;</span><div><strong>Membership and quorum activation.</strong>
+            <code>Bootstrap</code> creates or recognizes a genesis catalog; recognizing one is not activating it.
+            <span class="owner">cluster (blueprint)</span></div></li>
+          <li><span class="x" aria-hidden="true">&times;</span><div><strong>Authentication and policy.</strong>
+            <code>Access</code>, <code>Publishers</code>, <code>Signatures</code> and <code>Closure</code> are injected
+            authorities with no permissive default. Catalog checks credentials and policy afresh at the admission and
+            publication boundaries that need them. It reuses generation and signature history it has already verified,
+            after checking its identity, rather than calling every provider for every decision.
+            <span class="owner">providers supplied at composition</span></div></li>
+          <li><span class="x" aria-hidden="true">&times;</span><div><strong>Production providers and Azure
+            acceptance.</strong> No production dispatcher, signature, publisher or closure provider or clock policy
+            exists yet, so
+            <code>service.New</code> refuses to compose. <span class="owner">separate release gate</span></div></li>
+          <li><span class="x" aria-hidden="true">&times;</span><div><strong>Returning stored rows.</strong>
+            <code>Lookup</code> returns receipts; asking for rows gets a permanent <code>UnsupportedOperation</code>
+            until the result certainly expires. <span class="owner">accepted v1 exception</span></div></li>
+          <li><span class="x" aria-hidden="true">&times;</span><div><strong>Choosing what to delete.</strong> Callers
+            nominate candidates; catalog proves, seals and deletes them. Catalog, transaction and control records are
+            never collectible. <span class="owner">maintenance (blueprint) nominates</span></div></li>
+        </ul>
+
+        <h3 class="subhead">Common misreadings</h3>
+        <div class="myths">
+          <article class="myth">
+            <p class="myth-claim"><span class="tag tag-myth">Myth</span> A <code>Commit</code> timeout means the
+              transaction aborted.</p>
+            <p class="myth-fact"><span class="tag tag-fact">Actually</span> Once <code>COMMITTING</code> was sent, the
+              outcome comes only from evidence. Until then it is <code>Indeterminate</code>.</p>
+          </article>
+          <article class="myth">
+            <p class="myth-claim"><span class="tag tag-myth">Myth</span> <code>Indeterminate</code> is a failure, so
+              retry under a new idempotency key.</p>
+            <p class="myth-fact"><span class="tag tag-fact">Actually</span> Poll or look up the same key. Repeating the
+              work under another key could apply it twice.</p>
+          </article>
+          <article class="myth">
+            <p class="myth-claim"><span class="tag tag-myth">Myth</span> A <code>PreparedProposal</code> means the
+              change is committed.</p>
+            <p class="myth-fact"><span class="tag tag-fact">Actually</span> Preparing stores a proposal. Only the
+              conditional replace of <code>current.pb</code> publishes.</p>
+          </article>
+          <article class="myth">
+            <p class="myth-claim"><span class="tag tag-myth">Myth</span> <code>Lookup</code> re-runs a transaction.</p>
+            <p class="myth-fact"><span class="tag tag-fact">Actually</span> It never starts or admits execution and never
+              resets a deadline, so it works after the deadline.</p>
+          </article>
+          <article class="myth">
+            <p class="myth-claim"><span class="tag tag-myth">Myth</span> <code>Registration.ExpiresAt</code> is the
+              server's expiry.</p>
+            <p class="myth-fact"><span class="tag tag-fact">Actually</span> It is a holder-local stop instant. The
+              stored expiry is judged against a server interval.</p>
+          </article>
+          <article class="myth">
+            <p class="myth-claim"><span class="tag tag-myth">Myth</span> A completed sweep can be forgotten.</p>
+            <p class="myth-fact"><span class="tag tag-fact">Actually</span> Its registry reference is never removed, so
+              its tombstones are permanent.</p>
+          </article>
+          <article class="myth">
+            <p class="myth-claim"><span class="tag tag-myth">Myth</span> The cache decides what is current.</p>
+            <p class="myth-fact"><span class="tag tag-fact">Actually</span> Caches only accelerate verified reads.
+              Mutable authority, such as the current pointer, status and lifetimes, is reread from storage. Only
+              immutable records that were already verified are reused, and only after an identity check.</p>
+          </article>
+          <article class="myth">
+            <p class="myth-claim"><span class="tag tag-myth">Myth</span> Passing <code>make test-catalog</code> proves
+              Azure behavior.</p>
+            <p class="myth-fact"><span class="tag tag-fact">Actually</span> It is contract evidence over fakes. Live
+              Azure and provider acceptance is a separate gate.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <h2 class="footer-title">Sources</h2>
+      <ul class="sources">
+        <li><a href="../../catalog.go">catalog.go</a> &mdash; exported types, <code>Catalog</code>,
+          <code>Repository</code>, <code>NewArgs</code>, <code>Store</code>, <code>New</code>, <code>Close</code></li>
+        <li><a href="../../layout.go">layout.go</a>, <a href="../../io.go">io.go</a>,
+          <a href="../../clock.go">clock.go</a>, <a href="../../control.go">control.go</a>,
+          <a href="../../dependencies.go">dependencies.go</a> &mdash; names, sections and leases, server time, Blob I/O
+          and providers</li>
+        <li><a href="../../bootstrap.go">bootstrap.go</a>, <a href="../../chain.go">chain.go</a>,
+          <a href="../../history.go">history.go</a>, <a href="../../snapshot.go">snapshot.go</a> &mdash; genesis,
+          authenticated reads, history windows and the snapshot codec</li>
+        <li><a href="../../identify.go">identify.go</a>, <a href="../../lane.go">lane.go</a>,
+          <a href="../../pin.go">pin.go</a>, <a href="../../upload.go">upload.go</a>,
+          <a href="../../prepare.go">prepare.go</a>, <a href="../../publish.go">publish.go</a>,
+          <a href="../../commit.go">commit.go</a>, <a href="../../read.go">read.go</a> &mdash; the lifecycles</li>
+        <li><a href="../../outcome.go">outcome.go</a>, <a href="../../fence.go">fence.go</a>,
+          <a href="../../lookup.go">lookup.go</a>, <a href="../../registry.go">registry.go</a>,
+          <a href="../../records.go">records.go</a> &mdash; resolution, fencing, receipts and record validation</li>
+        <li><a href="../../gc.go">gc.go</a>, <a href="../../tombstone.go">tombstone.go</a> &mdash; deletion-fenced GC
+          and the tombstone index</li>
+        <li><a href="../../../model/model.go">model.go</a> &mdash; IDs, outcomes, <code>Receipt</code>,
+          <code>Registration</code>, <code>PublicationTicket</code>, <code>PreparedProposal</code>; see also the
+          <a href="../../../model/docs/interactive/index.html">model guide</a></li>
+        <li><a href="../../../../proto/storage/storage.proto">storage.proto</a> &mdash; persisted records; the attempt
+          phase/outcome table is at line 330</li>
+        <li><a href="../../../../DESIGN.md">DESIGN.md</a> &mdash; Status (line 3), Blob Layout (216), Catalog Data Model
+          (926), Catalog API (1500), Transaction state (2221), Conditional-write outcomes and resolution (2353),
+          Package Design (3117), Retention and orphan eligibility (3757), Lifetime protection and deletion-fenced GC
+          (3843)</li>
+        <li><a href="../../../../PLAN.md">PLAN.md</a> &mdash; Blob-backed catalog (line 97), Transaction Protocol (233),
+          Maintenance (606), API blueprint status (670) and the <code>make test-catalog</code> row (728)</li>
+      </ul>
+      <p class="fineprint">Line numbers were checked against the working tree when this page was written; the repository
+        has no committed revision to pin them to. Source links open local files; no internet access is needed.</p>
+    </div>
+  </footer>
+</body>
+</html>

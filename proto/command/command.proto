@@ -1,0 +1,58 @@
+syntax = "proto3";
+
+package iceflow.command;
+
+option go_package = "github.com/element-of-surprise/iceflow/proto/command;command";
+
+import "google/protobuf/timestamp.proto";
+import "github.com/element-of-surprise/iceflow/proto/storage/storage.proto";
+
+// Version-one semantic projection of catalog-internal requests. It is never
+// stored as its own object, sent over RPC or accepted from a caller: the
+// catalog builds it from a validated typed command, and its CPB1 bytes are
+// exactly iceflow.storage.RequestPreimage.normalized_request for the request
+// kind "iceflow.internal.v1.<operation>", where <operation> is the selected
+// oneof message's name, such as iceflow.internal.v1.Compact. The text and set
+// rules of proto/storage/storage.proto apply. The principal and exact
+// idempotency key are bound by the transaction identity instead, and server
+// selected bases, owners and admitted deadlines are execution state, so none
+// of them appears here.
+
+// InternalCommand is one internal request.
+message InternalCommand {
+  // Always 1.
+  uint32 version = 1;
+  // The requested absolute deadline.
+  google.protobuf.Timestamp requested_deadline = 2;
+  oneof operation {
+    ReassignOwners reassign_owners = 3;
+    RecoverGeneration recover_generation = 4;
+    Compact compact = 5;
+    Expire expire = 6;
+  }
+}
+
+// ReassignOwners assigns new owners to existing tables.
+message ReassignOwners {
+  // Nonempty set of table UUIDs in byte order.
+  repeated string table_uuids = 1;
+}
+
+// RecoverGeneration activates the successor generation that an authorization
+// names.
+message RecoverGeneration {
+  // The exact immutable recovery authorization record.
+  iceflow.storage.Ref authorization = 1;
+}
+
+// Compact rewrites one table's data without changing its logical contents.
+message Compact {
+  string table_uuid = 1;
+}
+
+// Expire expires one table's Iceberg snapshots.
+message Expire {
+  string table_uuid = 1;
+  // Nonempty set of retained Iceberg snapshot IDs in ascending order.
+  repeated int64 retained_snapshot_ids = 2;
+}

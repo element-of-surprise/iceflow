@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta http-equiv="Content-Security-Policy" content="connect-src 'none'; font-src 'none'; frame-src 'none'; img-src 'none'; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>service/model — interactive guide · Iceflow</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <p class="eyebrow"><span class="eyebrow-mark" aria-hidden="true"></span>Iceflow · <code>service/model</code></p>
+      <h1>The model package, explained</h1>
+      <p class="lede">
+        <code>model</code> holds the shared vocabulary every other service package speaks: identities and values,
+        mutable construction forms, frozen protobuf boundaries, and generated immutable, tuple and union
+        representations. It is <strong>not</strong> the transaction engine and <strong>not</strong> a storage backend.
+      </p>
+      <p class="notice" role="note">
+        <span class="notice-tag">Educational page</span>
+        Interactive parts are JavaScript illustrations of documented behavior. They do not run the Go
+        implementation, are not a real validator and make no network requests.
+      </p>
+    </div>
+    <nav class="site-nav" aria-label="Page sections">
+      <ul class="wrap">
+        <li><a href="#overview">Overview</a></li>
+        <li><a href="#architecture">Where it sits</a></li>
+        <li><a href="#types">Type explorer</a></li>
+        <li><a href="#freeze">Freezing &amp; copies</a></li>
+        <li><a href="#walkthrough">Commands → outcomes</a></li>
+        <li><a href="#boundaries">What it does not own</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <noscript>
+    <p class="wrap noscript">The overview, boundaries and sources work without JavaScript. The architecture map,
+      type explorer, freezing demo and walkthrough need JavaScript enabled.</p>
+  </noscript>
+
+  <main id="main" tabindex="-1">
+    <!-- 1. Overview -->
+    <section id="overview" class="section" aria-labelledby="overview-title">
+      <div class="wrap">
+        <h2 id="overview-title"><span class="section-num" aria-hidden="true">01</span>What the package is</h2>
+        <p class="section-intro">
+          Four kinds of thing live here. Each kind has its own ownership rule, and most mistakes come from treating
+          one kind like another.
+        </p>
+
+        <div class="pillars">
+          <article class="pillar">
+            <h3><span class="pillar-icon" aria-hidden="true">#</span>Identities &amp; values</h3>
+            <p>Named types keep identifiers apart. Plain comparable values carry references, grants and owners.</p>
+            <p class="pillar-types"><code>TableID</code> <code>TransactionID</code> <code>AttemptID</code>
+              <code>Digest</code> <code>Principal</code> <code>ObjectRef</code> <code>Owner</code></p>
+          </article>
+          <article class="pillar">
+            <h3><span class="pillar-icon" aria-hidden="true">✎</span>Mutable construction forms</h3>
+            <p>Ordinary structs you fill in, then convert. They are builders, not published state.</p>
+            <p class="pillar-types"><code>Table</code> <code>CatalogSnapshot</code> → <code>.Immutable()</code></p>
+          </article>
+          <article class="pillar">
+            <h3><span class="pillar-icon" aria-hidden="true">❄</span>Frozen protobuf boundaries</h3>
+            <p><code>Freeze…</code> validates shape, deep-copies and normalizes caller input. <code>Wire()</code>
+              returns an independent deep copy every time.</p>
+            <p class="pillar-types"><code>Query</code> <code>Schema</code> <code>ResultSchema</code>
+              <code>Constraint</code> <code>Batch</code> <code>Request</code> <code>FrozenCommand</code></p>
+          </article>
+          <article class="pillar">
+            <h3><span class="pillar-icon" aria-hidden="true">⚙</span>Generated representations</h3>
+            <p>Code generators produce immutable forms, small tuple keys and closed unions with
+              <code>Type()</code> guards.</p>
+            <p class="pillar-types"><code>ImTable</code> <code>ImCatalogSnapshot</code> <code>TableName</code>
+              <code>AttemptKey</code> <code>TransactionResult</code> <code>Command</code></p>
+          </article>
+        </div>
+
+        <h3 class="subhead">Identifier shapes at a glance</h3>
+        <div class="table-wrap">
+          <table class="id-table">
+            <caption class="visually-hidden">Shape and meaning of each identifier type</caption>
+            <thead>
+              <tr><th scope="col">Type</th><th scope="col">Shape</th><th scope="col">Remember</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row"><code>TransactionID</code></th><td>lowercase hex SHA-256 string</td>
+                <td>Derived by the catalog from scope, principal and idempotency key. <strong>Not a UUID.</strong>
+                  Same key + same principal within the same catalog scope → same transaction. It stays a
+                  string because every SHA, even all zeros, names a transaction; only the empty ID means none.</td></tr>
+              <tr><th scope="row"><code>AttemptID</code></th><td><code>uint64</code>: 1, 2, 3…</td>
+                <td>Strictly increasing from 1. <strong>0 means no attempt.</strong></td></tr>
+              <tr><th scope="row"><code>NodeID</code></th><td>configured name</td>
+                <td>Not a UUID and not a process identity; a replacement process can reuse it with a new
+                  incarnation.</td></tr>
+              <tr><th scope="row"><code>TableID</code> · <code>SnapshotID</code> · <code>GenerationID</code></th>
+                <td><code>uuid.UUID</code>; zero is the nil UUID</td>
+                <td><code>Parse…ID</code> accepts only canonical lowercase non-nil text. <code>String()</code> is
+                  <code>""</code> for zero; test absence with <code>IsZero()</code>. A table re-created under a
+                  dropped name gets a new <code>TableID</code>.</td></tr>
+              <tr><th scope="row"><code>RegistrationID</code></th><td><code>uuid.UUID</code>; zero is the nil UUID</td>
+                <td>Names a lifetime registration in the catalog's registry. Same parsing and text rules.</td></tr>
+              <tr><th scope="row"><code>Digest</code></th><td><code>[32]byte</code> SHA-256</td>
+                <td>Every value is valid. <strong>All zeros is still a digest</strong>, not “absent”.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <aside class="callout" aria-labelledby="status-title">
+          <h3 id="status-title">Project status, honestly</h3>
+          <p>
+            The repository is an API blueprint. <code>model</code>, <code>catalog</code>, <code>blob</code>,
+            <code>config</code>, <code>auth</code>, <code>auth/entra</code> and <code>authorize</code> contain
+            implementation; <code>transport</code> authenticates calls, but it cannot serve them yet, and packages
+            such as <code>transaction</code>, <code>query</code>, <code>mutation</code>, <code>engine</code> and
+            <code>integrity</code> still have operations that <code>panic("not implemented")</code>. DESIGN.md states
+            that the service cannot execute workloads yet, so nothing here implies a working server or SQL engine.
+          </p>
+        </aside>
+      </div>
+    </section>
+
+    <!-- 2. Architecture -->
+    <section id="architecture" class="section section-alt" aria-labelledby="architecture-title">
+      <div class="wrap">
+        <h2 id="architecture-title"><span class="section-num" aria-hidden="true">02</span>Where it sits</h2>
+        <p class="section-intro">
+          Package dependencies point inward. Shared model values sit <em>below</em> catalog, transaction, query and
+          storage rather than being owned by a coordinator. Pick a package to see what it owns and which model
+          types its non-test code references.
+        </p>
+
+        <div class="arch">
+          <div class="arch-map" id="arch-map" role="group" aria-label="Service packages by layer">
+            <!-- Rendered by app.js -->
+          </div>
+          <div class="arch-side">
+            <p class="legend">
+              <span class="badge badge-impl"><span aria-hidden="true">●</span> Implemented</span>
+              <span class="badge badge-stub"><span aria-hidden="true">◌</span> Blueprint (panic-backed)</span>
+              <span class="badge badge-model"><span aria-hidden="true">◆</span> This package</span>
+            </p>
+            <article class="panel arch-detail" id="arch-detail" aria-labelledby="arch-detail-title">
+              <!-- Rendered by app.js -->
+            </article>
+          </div>
+        </div>
+        <p class="visually-hidden" id="arch-status" role="status" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <!-- 3. Type explorer -->
+    <section id="types" class="section" aria-labelledby="types-title">
+      <div class="wrap">
+        <h2 id="types-title"><span class="section-num" aria-hidden="true">03</span>Type explorer</h2>
+        <p class="section-intro">
+          Search names, fields, methods and notes, or narrow to a domain. Each entry lists representative members,
+          the gotchas worth remembering, related types and the packages that use it.
+        </p>
+
+        <div class="explorer">
+          <div class="explorer-controls">
+            <div class="search">
+              <label for="type-search">Search types, fields and notes</label>
+              <div class="search-row">
+                <input id="type-search" type="search" autocomplete="off" spellcheck="false"
+                       placeholder="e.g. digest, deadline, Wire, union" aria-describedby="type-search-hint">
+                <button type="button" class="btn btn-quiet" id="type-clear">Clear</button>
+              </div>
+              <p class="hint" id="type-search-hint">Every word must match. Press <kbd>/</kbd> to jump here.</p>
+            </div>
+            <div class="filters">
+              <p class="filters-label" id="type-filters-label">Domain</p>
+              <div class="chips" id="type-filters" role="group" aria-labelledby="type-filters-label">
+                <!-- Rendered by app.js -->
+              </div>
+            </div>
+            <p class="result-count" id="type-count" role="status" aria-live="polite"></p>
+          </div>
+
+          <div class="explorer-body">
+            <nav class="type-results" id="type-results" aria-label="Matching types">
+              <!-- Rendered by app.js -->
+            </nav>
+            <article class="panel type-detail" id="type-detail" aria-labelledby="type-detail-title">
+              <!-- Rendered by app.js -->
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Freezing demo -->
+    <section id="freeze" class="section section-alt" aria-labelledby="freeze-title">
+      <div class="wrap">
+        <h2 id="freeze-title"><span class="section-num" aria-hidden="true">04</span>Freezing and copies</h2>
+        <p class="section-intro">
+          Try to break immutability. Each button applies one Go-shaped step to an in-page illustration so you can
+          see which value changes and which does not.
+        </p>
+        <p class="sim-label" role="note"><span class="sim-tag">Illustration</span> This is JavaScript, not the Go
+          code. It models the documented copy rules only; it is not a validator.</p>
+
+        <div class="tabs" role="tablist" aria-label="Freezing scenarios">
+          <button type="button" role="tab" id="freeze-tab-table" aria-controls="freeze-panel-table"
+                  aria-selected="true">Table → ImTable</button>
+          <button type="button" role="tab" id="freeze-tab-schema" aria-controls="freeze-panel-schema"
+                  aria-selected="false" tabindex="-1">pb.Schema → Schema.Wire()</button>
+        </div>
+
+        <div class="tab-panel" role="tabpanel" id="freeze-panel-table" aria-labelledby="freeze-tab-table">
+          <div class="demo">
+            <div class="demo-controls">
+              <h3 class="demo-heading">Builder, immutable form, derived value</h3>
+              <p class="demo-explain"><code>Table</code> is a mutable builder. <code>Immutable()</code> copies its
+                slices one level deep into an <code>ImTable</code>. <code>Set…</code> methods on
+                <code>ImTable</code> return a <em>new</em> value, and <code>Mutable()</code> hands back a copy you
+                may edit.</p>
+              <div class="field">
+                <label for="demo-table-name"><code>t.Name</code> table part</label>
+                <input id="demo-table-name" type="text" maxlength="40" autocomplete="off" spellcheck="false"
+                       value="orders" aria-describedby="demo-table-name-hint">
+                <p class="hint" id="demo-table-name-hint">Edits the builder only. Shown as text, never parsed.</p>
+              </div>
+              <ol class="action-list">
+                <li><button type="button" class="btn btn-primary" data-table-action="freeze">
+                  <code>im := t.Immutable()</code></button></li>
+                <li><button type="button" class="btn" data-table-action="mutate">
+                  <code>t.ACL[0].Permission = WRITE</code></button></li>
+                <li><button type="button" class="btn" data-table-action="append">
+                  <code>t.ACL = append(t.ACL, bob)</code></button></li>
+                <li><button type="button" class="btn" data-table-action="set" data-needs-frozen
+                            aria-describedby="table-needs-freeze">
+                  <code>im2 := im.SetMetadata(v2)</code></button></li>
+                <li><button type="button" class="btn" data-table-action="mutable" data-needs-frozen
+                            aria-describedby="table-needs-freeze">
+                  <code>m := im.Mutable(); m.ACL[0]…</code></button></li>
+              </ol>
+              <p class="hint" id="table-needs-freeze">The last two need <code>im</code>; freeze first.</p>
+              <button type="button" class="btn btn-quiet" data-table-action="reset">Reset scenario</button>
+            </div>
+            <div class="demo-stage" id="table-stage" role="group" aria-label="Values in the Table scenario">
+              <!-- Rendered by app.js -->
+            </div>
+          </div>
+        </div>
+
+        <div class="tab-panel" role="tabpanel" id="freeze-panel-schema" aria-labelledby="freeze-tab-schema" hidden>
+          <div class="demo">
+            <div class="demo-controls">
+              <h3 class="demo-heading">Caller input, frozen value, returned copy</h3>
+              <p class="demo-explain"><code>FreezeSchema</code> prewalks and deep-copies caller input, then validates
+                only its own copy. The frozen <code>Schema</code> never exposes that copy: each <code>Wire()</code>
+                returns a fresh deep copy. A rejected freeze returns the zero <code>Schema</code>, whose
+                <code>Wire()</code> is <code>nil</code>.</p>
+              <fieldset class="field-group">
+                <legend>Edit caller-owned <code>wire.Fields[1]</code></legend>
+                <div class="field">
+                  <label for="demo-field-name"><code>Name</code></label>
+                  <input id="demo-field-name" type="text" maxlength="32" autocomplete="off" spellcheck="false"
+                         value="total">
+                </div>
+                <div class="field">
+                  <label for="demo-field-id"><code>Id</code></label>
+                  <input id="demo-field-id" type="number" inputmode="numeric" min="-9" max="99" step="1" value="2"
+                         aria-describedby="demo-field-id-hint">
+                </div>
+                <p class="hint" id="demo-field-id-hint">Try <code>1</code> (duplicate) or <code>0</code>
+                  (not positive), then freeze.</p>
+              </fieldset>
+              <ol class="action-list">
+                <li><button type="button" class="btn btn-primary" data-schema-action="freeze">
+                  <code>s, err := FreezeSchema(ctx, wire)</code></button></li>
+                <li><button type="button" class="btn" data-schema-action="wire">
+                  <code>c := s.Wire()</code></button></li>
+                <li><button type="button" class="btn" data-schema-action="mutate-copy" data-needs-copy
+                            aria-describedby="schema-needs-copy">
+                  <code>c.Fields[0].Name = "x"</code></button></li>
+              </ol>
+              <p class="hint" id="schema-needs-copy">Editing <code>c</code> needs a non-nil copy from
+                <code>Wire()</code>.</p>
+              <button type="button" class="btn btn-quiet" data-schema-action="reset">Reset scenario</button>
+              <p class="fineprint">Rejection here checks two documented rules only: field IDs are positive and unique,
+                and sibling names are nonempty and unique by exact bytes. The real <code>FreezeSchema</code> checks far
+                more.</p>
+            </div>
+            <div class="demo-stage" id="schema-stage" role="group" aria-label="Values in the Schema scenario">
+              <!-- Rendered by app.js -->
+            </div>
+          </div>
+        </div>
+
+        <div class="demo-log-wrap">
+          <h3 class="log-title" id="freeze-log-title">What just happened</h3>
+          <p class="log-latest" id="freeze-status" role="status" aria-live="polite"></p>
+          <ol class="log" id="freeze-log" aria-labelledby="freeze-log-title"></ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. Walkthrough -->
+    <section id="walkthrough" class="section" aria-labelledby="walkthrough-title">
+      <div class="wrap">
+        <h2 id="walkthrough-title"><span class="section-num" aria-hidden="true">05</span>From command to outcome</h2>
+        <p class="section-intro">
+          Follow one request through the values model provides. Each step names the package that owns the work;
+          model only supplies the types that cross between them.
+        </p>
+        <p class="sim-label" role="note"><span class="sim-tag">Illustration</span> A guided reading of the source
+          and DESIGN.md, not a trace of running code. Steps owned by blueprint packages describe the design.</p>
+
+        <fieldset class="path-picker">
+          <legend>Choose a path</legend>
+          <div class="path-options" id="wt-paths">
+            <!-- Rendered by app.js -->
+          </div>
+        </fieldset>
+
+        <div class="stepper">
+          <nav class="step-nav" aria-label="Walkthrough steps">
+            <ol id="wt-steps" class="step-list"></ol>
+          </nav>
+          <article class="panel step-detail" id="wt-detail" aria-labelledby="wt-detail-title">
+            <!-- Rendered by app.js -->
+          </article>
+        </div>
+        <div class="step-controls">
+          <button type="button" class="btn" id="wt-prev"><span aria-hidden="true">←</span> Previous</button>
+          <p class="step-status" id="wt-status" role="status" aria-live="polite"></p>
+          <button type="button" class="btn btn-primary" id="wt-next">Next <span aria-hidden="true">→</span></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. Boundaries -->
+    <section id="boundaries" class="section section-alt" aria-labelledby="boundaries-title">
+      <div class="wrap">
+        <h2 id="boundaries-title"><span class="section-num" aria-hidden="true">06</span>What model deliberately does not own</h2>
+        <p class="section-intro">
+          A freeze validates shape, copies and normalizes. It is not authorization, not a clock check and not a
+          database commit.
+        </p>
+        <ul class="not-owned">
+          <li><span class="x" aria-hidden="true">✕</span><div><strong>Allocating or deriving identities.</strong>
+            Freezing and request hashing never allocate identities. The catalog derives <code>TransactionID</code>
+            and numbers attempts; execution allocates fresh table and constraint UUIDs.
+            <span class="owner">Owned by catalog and execution</span></div></li>
+          <li><span class="x" aria-hidden="true">✕</span><div><strong>Authentication and authorization.</strong>
+            Model validation executes no query and grants no catalog authority. A <code>Principal</code> is only an
+            identity value. <span class="owner">Owned by auth, authorize and catalog</span></div></li>
+          <li><span class="x" aria-hidden="true">✕</span><div><strong>Clocks and admitted deadlines.</strong>
+            <code>FreezeRequest</code> checks only that the deadline is a valid timestamp. Admission relates it to
+            the clock and admits a deadline no later than the requested one.
+            <span class="owner">Owned by catalog admission</span></div></li>
+          <li><span class="x" aria-hidden="true">✕</span><div><strong>Durability, publication and outcome
+            resolution.</strong> <code>Registration</code> and <code>PublicationTicket</code> are local handles;
+            durable records decide liveness and outcomes. <span class="owner">Owned by catalog and blob</span></div></li>
+          <li><span class="x" aria-hidden="true">✕</span><div><strong>Executing queries and mutations.</strong>
+            <code>Overlay</code> and <code>StagedTable</code> are shapes for the planned transaction
+            implementation; compile, engine and Iceberg I/O packages are blueprints today.
+            <span class="owner">Owned by transaction, query, engine and tableio</span></div></li>
+          <li><span class="x" aria-hidden="true">✕</span><div><strong>Persisted encoding.</strong> Generated unions
+            have no JSON/proto encoder, and tuple <code>String()</code> output is not a storage format; boundary
+            conversion is explicit. <span class="owner">Owned by the catalog codec</span></div></li>
+        </ul>
+
+        <h3 class="subhead">Common misreadings</h3>
+        <div class="myths">
+          <article class="myth">
+            <p class="myth-claim"><span class="tag tag-myth">Myth</span> A <code>TransactionID</code> is a UUID.</p>
+            <p class="myth-fact"><span class="tag tag-fact">Actually</span> It is lowercase hex SHA-256 derived from
+              catalog scope, principal and idempotency key.</p>
+          </article>
+          <article class="myth">
+            <p class="myth-claim"><span class="tag tag-myth">Myth</span> An all-zero <code>Digest</code> means
+              “no digest”.</p>
+            <p class="myth-fact"><span class="tag tag-fact">Actually</span> Every value is a valid digest. An
+              <code>ObjectRef</code> is present when it has a <code>Location</code>.</p>
+          </article>
+          <article class="myth">
+            <p class="myth-claim"><span class="tag tag-myth">Myth</span> <code>ObjectRef.Size == 0</code> means an
+              empty object.</p>
+            <p class="myth-fact"><span class="tag tag-fact">Actually</span> Size is runtime enrichment that
+              snapshot encoding omits, so zero may mean unknown.</p>
+          </article>
+          <article class="myth">
+            <p class="myth-claim"><span class="tag tag-myth">Myth</span> Holding a <code>Registration</code> proves
+              it is live.</p>
+            <p class="myth-fact"><span class="tag tag-fact">Actually</span> Only its durable record protects roots.
+              <code>ExpiresAt</code> is a conservative local-clock bound, not a server time.</p>
+          </article>
+          <article class="myth">
+            <p class="myth-claim"><span class="tag tag-myth">Myth</span> <code>Indeterminate</code> means failed, so
+              retry with a new key.</p>
+            <p class="myth-fact"><span class="tag tag-fact">Actually</span> Poll or look up only. Never repeat the
+              work under another key.</p>
+          </article>
+          <article class="myth">
+            <p class="myth-claim"><span class="tag tag-myth">Myth</span> <code>ResultSchema</code> labels are table
+              field IDs.</p>
+            <p class="myth-fact"><span class="tag tag-fact">Actually</span> Labels stay ordered and opaque;
+              duplicates, case variants and empty labels are kept.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <h2 class="footer-title">Sources</h2>
+      <ul class="sources">
+        <li><a href="../../model.go">model.go</a> — identities, values, frozen boundaries, outcomes and handles</li>
+        <li><a href="../../id.go">id.go</a> — strict parsing and text formatting of the UUID identities</li>
+        <li><a href="../../command.go">command.go</a> — commands, kinds and execution modes</li>
+        <li><a href="../../freeze.go">freeze.go</a> — freeze, prewalk and validation helpers</li>
+        <li>Generated: <a href="../../Table_immutable.go">Table_immutable.go</a>,
+          <a href="../../CatalogSnapshot_immutable.go">CatalogSnapshot_immutable.go</a>,
+          <a href="../../transactionresult_union.go">transactionresult_union.go</a>,
+          <a href="../../executionresult_union.go">executionresult_union.go</a>,
+          <a href="../../command_union.go">command_union.go</a>, and the tuples
+          <a href="../../tablename.go">tablename.go</a>, <a href="../../objectkey.go">objectkey.go</a>,
+          <a href="../../attemptkey.go">attemptkey.go</a>, <a href="../../constraintkey.go">constraintkey.go</a></li>
+        <li><a href="../../../../DESIGN.md">DESIGN.md</a> — In-memory representation (line 1087), UUID identities
+          (1127), Frozen protobuf boundary semantics (1171), Atomic typed transaction RPC (1706), Transaction state
+          (2221), Conditional-write outcomes and resolution (2353), Package Design (3117)</li>
+      </ul>
+      <p class="fineprint">Line numbers match <code>model.go</code> with SHA-256
+        <code class="hash">2d971b0d26394047552cb469a83eee0ded9407db811c10b1c8f0a25b7ddf8ac3</code> and the
+        neighboring files at the same revision. Source links open local files; no internet access is needed.</p>
+    </div>
+  </footer>
+</body>
+</html>

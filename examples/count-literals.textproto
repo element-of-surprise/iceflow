@@ -1,0 +1,24 @@
+from { table { table { namespace: "sales" name: "items" } } }
+select { label: "rows" expression { call { function: FUNCTION_COUNT } } }
+select {
+  label: "zero_count"
+  expression { call {
+    function: FUNCTION_COUNT
+    arguments { literal { type { primitive: PRIMITIVE_TYPE_INT64 } integer: 0 } }
+  } }
+}
+select {
+  label: "distinct_zeros"
+  expression { call {
+    function: FUNCTION_COUNT
+    distinct: true
+    arguments { literal { type { primitive: PRIMITIVE_TYPE_INT64 } integer: 0 } }
+  } }
+}
+select {
+  label: "null_count"
+  expression { call {
+    function: FUNCTION_COUNT
+    arguments { literal { type { primitive: PRIMITIVE_TYPE_INT64 } null {} } }
+  } }
+}

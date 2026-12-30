@@ -1,0 +1,16 @@
+from {
+  join {
+    kind: JOIN_KIND_RIGHT
+    left { table { table { namespace: "sales" name: "items" } } }
+    right { table { table { namespace: "sales" name: "orders" } } }
+    predicate { call {
+      function: FUNCTION_EQUAL
+      arguments { column { binding: "items" field_id: 1 } }
+      arguments { column { binding: "orders" field_id: 1 } }
+    } }
+  }
+}
+select { label: "order_item" expression { column { binding: "orders" field_id: 1 } } }
+select { label: "item_label" expression { column { binding: "items" field_id: 2 } } }
+order_by { expression { column { binding: "orders" field_id: 1 } } direction: DIRECTION_ASCENDING nulls: NULL_ORDER_FIRST }
+order_by { expression { column { binding: "items" field_id: 2 } } direction: DIRECTION_ASCENDING nulls: NULL_ORDER_FIRST }

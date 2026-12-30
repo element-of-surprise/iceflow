@@ -1,0 +1,5 @@
+from { table { table { namespace: "sales" name: "items" } } }
+select { label: "total" expression { call { function: FUNCTION_COUNT } } }
+select { label: "present" expression { call { function: FUNCTION_COUNT arguments { column { field_id: 2 } } } } }
+select { label: "distinct_wide" expression { call { function: FUNCTION_COUNT distinct: true arguments { column { field_id: 2 } } } } }
+select { label: "first_id" expression { call { function: FUNCTION_MIN arguments { column { field_id: 1 } } } } }

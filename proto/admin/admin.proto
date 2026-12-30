@@ -1,0 +1,95 @@
+syntax = "proto3";
+
+package iceflow.admin;
+
+option go_package = "github.com/element-of-surprise/iceflow/proto/admin;admin";
+
+import "google/protobuf/timestamp.proto";
+import "github.com/element-of-surprise/iceflow/proto/iceflow.proto";
+
+service ClusterService {
+  rpc ListMembers(ListMembersRequest) returns (ListMembersResponse);
+  rpc AddMember(AddMemberRequest) returns (ChangeMemberResponse);
+  rpc DrainMember(DrainMemberRequest) returns (ChangeMemberResponse);
+  rpc RemoveMember(RemoveMemberRequest) returns (ChangeMemberResponse);
+}
+
+service AccessAdminService {
+  rpc GetGrants(GetGrantsRequest) returns (GetGrantsResponse);
+  rpc ReplaceGrants(ReplaceGrantsRequest) returns (ReplaceGrantsResponse);
+}
+
+enum MemberState {
+  MEMBER_STATE_UNSPECIFIED = 0;
+  MEMBER_STATE_JOINING = 1;
+  MEMBER_STATE_ACTIVE = 2;
+  MEMBER_STATE_DRAINING = 3;
+  MEMBER_STATE_REMOVED = 4;
+}
+
+message Member {
+  string node_id = 1;
+  string process_incarnation = 2;
+  uint64 replica_id = 3;
+  string endpoint = 4;
+  string raft_endpoint = 5;
+  uint32 weight = 6;
+  string generation = 7;
+  MemberState state = 8;
+}
+
+message ControlIdentity {
+  string idempotency_key = 1;
+  google.protobuf.Timestamp deadline = 2;
+}
+message ListMembersRequest {}
+message ListMembersResponse { repeated Member members = 1; }
+message AddMemberRequest {
+  ControlIdentity identity = 1;
+  Member member = 2;
+}
+message DrainMemberRequest {
+  ControlIdentity identity = 1;
+  string node_id = 2;
+}
+message RemoveMemberRequest {
+  ControlIdentity identity = 1;
+  string node_id = 2;
+}
+message ChangeMemberResponse { iceflow.ExecutionResult result = 1; }
+
+message GrantTarget {
+  oneof target {
+    iceflow.TableIdentifier table_acl = 1;
+    string namespace_create = 2;
+    iceflow.TableIdentifier table_restore = 3;
+    iceflow.TableIdentifier table_references = 4;
+  }
+}
+message TableACL {
+  iceflow.TableIdentifier table = 1;
+  repeated iceflow.Grant grants = 2;
+}
+message NamespaceGrants {
+  string namespace = 1;
+  repeated iceflow.Principal principals = 2;
+}
+message TableGrants {
+  iceflow.TableIdentifier table = 1;
+  repeated iceflow.Principal principals = 2;
+}
+message GrantSet {
+  oneof grants {
+    TableACL table_acl = 1;
+    NamespaceGrants namespace_create = 2;
+    TableGrants table_restore = 3;
+    TableGrants table_references = 4;
+  }
+}
+message GetGrantsRequest { GrantTarget target = 1; }
+message GetGrantsResponse { GrantSet grants = 1; }
+message ReplaceGrantsRequest {
+  ControlIdentity identity = 1;
+  GrantSet grants = 2;
+}
+message ReplaceGrantsResponse { iceflow.ExecutionResult result = 1; }

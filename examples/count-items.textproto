@@ -1,0 +1,12 @@
+from { table { table { namespace: "sales" name: "items" } } }
+select { label: "live_rows" expression { call { function: FUNCTION_COUNT } } }
+select {
+  label: "different_ids"
+  expression {
+    call {
+      function: FUNCTION_COUNT
+      distinct: true
+      arguments { column { field_id: 1 } }
+    }
+  }
+}

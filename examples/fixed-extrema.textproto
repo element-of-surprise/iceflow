@@ -1,0 +1,3 @@
+from { table { table { namespace: "sales" name: "items" } } }
+select { label: "smallest" expression { call { function: FUNCTION_MIN arguments { column { field_id: 1 } } } } }
+select { label: "largest" expression { call { function: FUNCTION_MAX arguments { column { field_id: 1 } } } } }

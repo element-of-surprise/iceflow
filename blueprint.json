@@ -1,0 +1,1028 @@
+{
+  "version": 1,
+  "module": "github.com/element-of-surprise/iceflow",
+  "packages": [
+    "client", "client/admin", "proto", "proto/admin", "proto/config", "proto/storage", "proto/command", "proto/raft", "proto/dispatch",
+    "cmd/iceflowd", "cmd/iceflowctl", "cmd/iceflow-scope-probe", "cmd/blueprint", "internal/catalogname", "internal/civildate", "internal/decimalsum", "internal/decimaltext", "internal/flatparquet", "internal/input", "internal/pagetie", "internal/querybound", "internal/readreceipt", "internal/uuidtext",
+    "service/context", "service/errors", "service/init", "service/model", "service/blob", "service/internal/blobname",
+    "service/internal/disk", "service/internal/staging", "service/internal/constraintbind", "service/internal/admission", "service/internal/required", "service/internal/netaddr", "service/internal/fieldid", "service/cache",
+    "service/auth", "service/auth/entra", "service/authorize", "service/cluster",
+    "service/catalog", "service/catalog/signature", "service/config", "service/db/duckdbx", "service/engine",
+    "service/engine/duckdb", "service/tableio", "service/integrity", "service/index",
+    "service/transaction", "service/query", "service/query/compile", "service/mutation",
+    "service/maintenance", "service", "service/transport"
+  ],
+  "framework_files": {
+    "service/context/context.go": "Real base/genproject context facade; customized clients must live in separately accounted source files.",
+    "service/errors/errors.go": "Real base/genproject error facade and central wire taxonomy; generated string methods remain generated.",
+    "service/init/init.go": "Real base/init/geninit facade; handwritten registrations and service hooks are separately accounted."
+  },
+  "external": {
+    "client.New": "External Go applications construct the public endpoint facade.",
+    "client.Iceflow": "Public Go client held by external applications.",
+    "client.Iceflow.ListTables": "External applications list authorized tables.",
+    "client.Iceflow.DescribeTable": "External applications inspect table metadata.",
+    "client.Iceflow.InspectSnapshot": "External applications inspect catalog snapshots.",
+    "client.Iceflow.OpenCursor": "External applications open pinned read cursors.",
+    "client.Iceflow.FetchCursor": "External applications fetch cursor pages.",
+    "client.Iceflow.CloseCursor": "External applications release read cursors.",
+    "client.Iceflow.ExecuteQuery": "External applications stream typed queries.",
+    "client.Iceflow.ExecuteTransaction": "External applications submit atomic typed transactions.",
+    "client.Iceflow.GetTransactionResult": "External applications look up durable results without executing.",
+    "client.Iceflow.InspectAccess": "External applications inspect their current permissions.",
+    "client.Iceflow.ResolveOwner": "External applications explicitly resolve write owners.",
+    "client.QueryStream": "External applications hold a bounded-lifetime query stream.",
+    "client.QueryStream.Recv": "External applications receive typed query pages.",
+    "client.QueryStream.Close": "External applications cancel streams they stop consuming.",
+    "client/admin.New": "External administrative applications construct a separate endpoint facade.",
+    "client/admin.Client": "Administrative Go client held by external applications.",
+    "client/admin.Client.ListMembers": "External administrators inspect cluster membership.",
+    "client/admin.Client.AddMember": "External administrators admit cluster members.",
+    "client/admin.Client.DrainMember": "External administrators drain cluster members.",
+    "client/admin.Client.RemoveMember": "External administrators remove cluster members.",
+    "client/admin.Client.GetGrants": "External administrators inspect grants.",
+    "client/admin.Client.ReplaceGrants": "External administrators replace grants through control transactions.",
+    "service/errors.Details": "External Go applications read the write-redirect owner and violated constraint ID from errors returned by the client facades.",
+    "service/transport.Server.ListTables": "Registered CatalogService gRPC callback.",
+    "service/transport.Server.DescribeTable": "Registered CatalogService gRPC callback.",
+    "service/transport.Server.InspectSnapshot": "Registered CatalogService gRPC callback.",
+    "service/transport.Server.OpenCursor": "Registered QueryService gRPC callback.",
+    "service/transport.Server.FetchCursor": "Registered QueryService gRPC callback.",
+    "service/transport.Server.CloseCursor": "Registered QueryService gRPC callback.",
+    "service/transport.Server.ExecuteQuery": "Registered streaming QueryService gRPC callback.",
+    "service/transport.Server.ExecuteTransaction": "Registered TransactionService gRPC callback.",
+    "service/transport.Server.GetTransactionResult": "Registered TransactionService gRPC callback.",
+    "service/transport.Server.InspectAccess": "Registered AccessService gRPC callback.",
+    "service/transport.Server.ResolveOwner": "Registered OwnerService gRPC callback.",
+    "service/transport.Server.ListMembers": "Registered administrative ClusterService gRPC callback.",
+    "service/transport.Server.AddMember": "Registered administrative ClusterService gRPC callback.",
+    "service/transport.Server.DrainMember": "Registered administrative ClusterService gRPC callback.",
+    "service/transport.Server.RemoveMember": "Registered administrative ClusterService gRPC callback.",
+    "service/transport.Server.GetGrants": "Registered AccessAdminService gRPC callback.",
+    "service/transport.Server.ReplaceGrants": "Registered AccessAdminService gRPC callback."
+  },
+  "requirements": [
+    {
+      "id": "lifecycle",
+      "design": "Service Initialization",
+      "package": "service/init",
+      "apis": ["Configure", "CatalogOnly", "CatalogHeadObserver", "Serve", "Service", "Close"],
+      "planned_consumers": ["cmd/iceflowd"],
+      "tests": ["service/init.TestReaderSelection"]
+    },
+    {
+      "id": "context",
+      "design": "Service context",
+      "package": "service/context",
+      "apis": ["Background", "Attach", "Log", "Pool", "Tasks", "Meter"],
+      "planned_consumers": ["service/init", "service/transport"],
+      "tests": ["service/transport.TestCanceledCall", "service/transport.TestHandlerContext"]
+    },
+    {
+      "id": "errors",
+      "design": "Error Taxonomy",
+      "package": "service/errors",
+      "apis": [
+        "ToStatus", "FromStatus", "FromDetail", "Details", "ClassifiedDetails", "ErrInvalidArgument", "ErrUnauthorized", "ErrUnauthenticated",
+        "ErrConstraintViolation", "ErrWriteRedirect"
+      ],
+      "planned_consumers": ["service/transport", "service/init", "service/catalog", "client", "client/admin"],
+      "tests": [
+        "service/errors.TestToStatus", "service/errors.TestFromStatus", "service/errors.TestFromDetail",
+        "service/errors.TestDetails", "service/catalog.TestMetadataReadFault"
+      ]
+    },
+    {
+      "id": "configuration",
+      "design": "Configuration",
+      "package": "service/config",
+      "apis": ["Config", "Load", "LoadTLS", "LoadSignatures", "CatalogClock", "WithTemporaryRoot"],
+      "planned_consumers": ["service/init", "service"],
+      "tests": [
+        "service/config.TestResolveOptions", "service/config.TestLoad", "service/config.TestFileError",
+        "service/config.TestWithClose", "service/config.TestCheckEndpoint", "service/config.TestReadInRoot",
+        "service/config.TestReadFile", "service/config.TestDecodeStrict", "service/config.TestValidateResources",
+        "service/config.TestValidateCredentials", "service/config.TestToInt", "service/config.TestToDuration",
+        "service/config.TestLoadAcceptsWhatBlobAccepts", "service/config.TestLoadTLS",
+        "service/config.TestLoadTLSOwnership", "service/config.TestLoadTLSHandshake",
+        "service/config.TestLoadSignatures", "service/config.TestLoadSignaturesOwnership",
+        "service/config.TestLoadSignaturesSkippedBlock", "service/config.TestCatalogClock"
+      ]
+    },
+    {
+      "id": "server-clock-declaration",
+      "design": "Configuration",
+      "package": "service/catalog",
+      "apis": ["ClockPolicy.Validate"],
+      "planned_consumers": ["service/config"],
+      "tests": ["service/config.TestCatalogClock"]
+    },
+    {
+      "id": "immutable-domain",
+      "design": "In-memory representation",
+      "package": "service/model",
+      "apis": [
+        "Table", "CatalogSnapshot", "Overlay", "CurrentPointer", "Registration", "PreparedProposal",
+        "FreezeQuery", "FreezeCursorPlan", "FreezeStreamPlan", "Query.Wire", "Query.ScanTable", "Query.RowBound", "Query.CheckOutput", "FreezeSchema", "Schema.Wire", "Schema.Equal", "Schema.NumFields", "Schema.ProjectFields", "ProjectedField", "Schema.EncodedBytes", "Schema.MaterializedWire", "FreezeResultSchema", "ResultSchema.Wire", "ResultSchema.NumColumns", "ResultSchema.Equal", "ResultSchema.MatchesTable", "Batch.ResultSchema",
+        "Schema.MaterializedKinds", "Schema.CheckConstraintFields", "FieldKind", "FreezeConstraint", "Constraint.Wire", "Constraint.ID", "Constraint.Timing", "ConstraintTiming", "Constraint.ImmediateNonNullFields", "Constraint.DeleteReference", "Constraint.UpdateReference",
+        "Request.QueryEditTargets",
+        "Request.ProjectionRead", "JoinedReadSources", "Request.UpdateDeleteTargets", "Request.InlineEditTargets", "Request.DeleteSequence", "Request.PairMixed", "Request.PairDeletes", "Request.PairQueryAppend", "Request.PairInlineAppend", "Batch.CheckWorkingPair", "Batch.EncodedBytes", "Batch.Cell", "Batch.TextBinaryBytes", "FreezeBoundedBatch",
+        "Request.SchemaEditTarget", "Request.IsDeleteAt",
+        "MaxMessageOccurrences", "MaxExpandedPayloadBytes", "ValidateLiteral", "ValidateBatch", "FreezeBatch", "Batch.Wire", "Batch.NumRows", "Batch.Partition", "Batch.SelectMarked", "Batch.SameRowBag", "Batch.AppendFlat", "FreezeRequest", "Request.CheckLimits", "Request.Wire", "Request.DeleteAt", "Request.UpdateAt", "Request.UpdateTargetIDs", "Request.PairUpdates", "Request.UpdateSequence", "Request.MixedSequence", "Request.AppendSequence", "Request.InlineAppendAt", "Request.QueryAppendSequence", "Request.QueryAppendAt", "Request.SingleUpdateTarget", "Request.SingleSchemaEdit", "Request.SchemaEdits", "Request.RestoreSelections", "RestoreSelection", "Request.InitialDeleteTarget", "Request.IsSingleDelete", "Request.Principal", "Principal.Validate",
+        "Request.VisitRestores", "Batch.CursorPageBytes", "Batch.CursorPage", "Batch.RowWindow", "Batch.SelectPositions", "Committed", "Uncommitted", "Conflicted", "Indeterminate", "Pending", "ReadComplete", "PublicationComplete",
+        "FreezeBoundedRequest", "FreezeExecute", "FreezeReplaceGrants", "FreezeBoundedGrants", "FreezeAddMember", "FreezeDrainMember", "FreezeRemoveMember",
+        "FreezeInternal", "NewReassignOwners", "NewRecoverGeneration", "NewCompact", "NewExpire", "MaxExpirationSnapshots",
+        "FrozenCommand.Kind", "FrozenCommand.Mode", "FrozenCommand.Principal", "FrozenCommand.Key",
+        "FrozenCommand.Deadline", "FrozenCommand.Command", "FrozenCommand.Normalized", "FrozenCommand.Valid",
+        "ReplaceGrants.Wire", "ReplaceGrants.Target", "AddMember.Wire", "DrainMember.Wire", "RemoveMember.Wire", "ReassignOwners.Tables",
+        "RecoverGeneration.Authorization", "Compact.Table", "Expire.Table", "Expire.Retained",
+        "KindExecute", "KindReplaceGrants", "KindAddMember", "KindDrainMember", "KindRemoveMember",
+        "KindReassignOwners", "KindRecoverGeneration", "KindCompact", "KindExpire",
+        "ModeUnknown", "ModePublication", "ModeReadOnly",
+        "ParseTableID", "ParseSnapshotID", "SelectedSnapshotID", "ParseRegistrationID", "ParseGenerationID",
+        "TableID.String", "TableID.IsZero", "TableID.Compare", "SnapshotID.String", "SnapshotID.IsZero",
+        "SnapshotID.Compare", "RegistrationID.String", "RegistrationID.IsZero", "GenerationID.String",
+        "GenerationID.IsZero", "TransactionID.Valid", "Owner.Wire"
+      ],
+      "planned_consumers": ["service/authorize", "service/catalog", "service/query", "service/mutation", "service/transaction"],
+      "tests": [
+        "service/model.TestFreezeQuery", "service/model.TestFreezeCursorPlan", "service/model.TestFreezeStreamPlan", "service/model.TestFreezeSchema", "service/model.TestProjectFields", "service/model.TestFreezeConstraint", "service/model.TestCheckConstraintFields",
+        "service/model.TestFixedWidthLiteral", "service/model.TestLiteralHandoffCancellation", "service/model.TestBatchSelectPositions",
+        "service/model.TestFreezeBatch", "service/model.TestFreezeBoundedBatch", "service/model.TestFreezeBatchPayloadBudget", "service/model.TestBatchPartition", "service/model.TestBatchCell", "service/model.TestSameRowBag",
+        "service/model.TestRequestDeleteAt", "service/model.TestRequestVisitRestores", "service/model.TestFreezeRequest", "service/model.TestFreezeBoundedRequest", "service/model.TestRequestUpdateAt", "service/model.TestRequestUpdateSequence", "service/model.TestRequestMixedSequence", "service/model.TestRequestDeleteSequence", "service/model.TestRequestQueryAppendSequence", "service/model.TestRequestPairDeletes", "service/model.TestRequestPairQueryAppend", "service/model.TestRequestPairInlineAppend", "service/model.TestWorkingPair", "service/model.TestBatchAppendFlat", "service/model.TestBatchCursorPage", "service/model.TestFreezeResultSchemaPreservesLabels",
+        "service/model.TestRequestProjectionRead", "service/model.TestSelfJoinSources", "service/model.TestParseIDs", "service/model.TestSelectedSnapshotID", "service/model.TestSnapshotIDCompare", "service/model.TestInternalTableCommands", "service/model.TestExpireRetainSet",
+        "service/model.TestValidate", "service/model.TestReplaceGrantsTarget"
+      ]
+    },
+    {
+      "id": "blob-conditional-io",
+      "design": "Blob Store Abstraction",
+      "package": "service/blob",
+      "apis": [
+        "Option", "WithTransport", "WithCredentials", "New", "Store.Get", "Store.Put", "Store.Delete", "Store.List",
+        "Store.AcquireLease", "Store.RenewLease", "Store.ReleaseLease", "TokenSource.Token",
+        "CredentialDefaultChain", "CredentialManagedIdentity",
+        "Azure.Get", "Azure.Put", "Azure.Delete", "Azure.List", "ETag.Valid",
+        "Azure.AcquireLease", "Azure.RenewLease", "Azure.ReleaseLease", "ResponseError", "ResponseError.Error",
+        "Reader", "Reader.ReadContext", "MissingObject", "ConditionNotMet"
+      ],
+      "planned_consumers": ["service/catalog", "service/cache", "service/tableio", "service/maintenance"],
+      "tests": [
+        "service/blob.TestNew", "service/blob.TestNewLastOptionWins", "service/blob.TestGet",
+        "service/blob.TestGetResponses", "service/blob.TestPut", "service/blob.TestStagedReplacementFence", "service/blob.TestReplacementReplyVersion",
+        "service/blob.TestStagedBodyOwnership", "service/blob.TestStagedCommitContest", "service/blob.TestPutRejectsConflictingConditions",
+        "service/blob.TestPutEOFWithLastBytes", "service/blob.TestPutTimeout", "service/blob.TestPutCanceledAllocation", "service/blob.TestDelete",
+        "service/blob.TestList", "service/blob.TestListFailures", "service/blob.TestStatusMapping",
+        "service/blob.TestAcquireLeaseDuration", "service/blob.TestAcquireLeaseSingleDispatch",
+        "service/blob.TestAcquireLeaseConcurrentDuplicates", "service/blob.TestLeaseCapacity",
+        "service/blob.TestLeaseLifecycle", "service/blob.TestAcquireLeaseLateAnswer",
+        "service/blob.TestLeaseExpiry", "service/blob.TestClassifiedTransportErrors", "service/blob.TestLastUsablePrefix",
+        "service/blob.TestTokens", "service/blob.TestDefaultTransport", "service/blob.TestTLSWire",
+        "service/blob.TestTLSLostReply", "service/blob.TestTLSLateAcquisition",
+        "service/blob.TestTLSLateCreate", "service/blob.TestTLSLateReplacement", "service/blob.TestTLSClearPair",
+        "service/blob.TestTransport", "service/blob.TestHTTPDuration", "service/blob.TestAnswerBodies",
+        "service/blob.TestContradictoryWriteAnswers", "service/blob.TestContradictoryLeaseAnswers"
+      ]
+    },
+    {
+      "id": "blob-name-validation",
+      "design": "Blob Store Abstraction",
+      "package": "service/internal/blobname",
+      "apis": ["MaxRunes", "MaxSegments", "AccountURL", "Container", "Name", "IsSegment", "IsTransactionPrefix", "Prefix", "Escape", "DecodeName", "ListPrefix"],
+      "planned_consumers": ["service/blob", "service/config", "service/catalog", "service/maintenance"],
+      "tests": [
+        "service/blob.TestNew", "service/blob.TestLastUsablePrefix", "service/blob.TestGet", "service/blob.TestList",
+        "service/catalog.TestCanonicalListingPrefix", "service/catalog.TestMaintenanceNominationBound", "service/catalog.TestMaintenanceResultWalk",
+        "service/config.TestLoad", "service/config.TestLoadAcceptsWhatBlobAccepts",
+        "service/catalog.TestEncodeSnapshot", "service/catalog.TestDecodeSnapshot", "service/catalog.TestMaintenanceCatalogWalk"
+      ]
+    },
+    {
+      "id": "bounded-command-input",
+      "design": "Running the catalog-only service",
+      "package": "internal/input",
+      "apis": ["ReadLimited"],
+      "planned_consumers": ["cmd/iceflowctl", "cmd/iceflow-scope-probe", "service/config", "service/auth/entra"],
+      "tests": ["internal/input.TestReadLimited", "internal/input.TestReadLimitedBounds", "cmd/iceflowctl.TestCommandInputCancellation", "cmd/iceflow-scope-probe.TestCheckLinesCancellation", "service/config.TestReadFile", "service/auth/entra.TestDocumentProgress"]
+    },
+    {
+      "id": "retained-read-receipt",
+      "design": "Running the catalog-only service",
+      "package": "internal/readreceipt",
+      "apis": ["Snapshot"],
+      "planned_consumers": ["cmd/iceflowctl"],
+      "tests": ["cmd/iceflowctl.TestQueryCSV", "cmd/iceflowctl.TestCheckQueryReply"]
+    },
+    {
+      "id": "uuid-identity-text",
+      "design": "UUID identities",
+      "package": "internal/uuidtext",
+      "apis": ["ParseID", "ValidID"],
+      "planned_consumers": ["service/model", "service/catalog", "service/cluster", "service/config", "service/auth/entra", "cmd/iceflowctl"],
+      "tests": ["service/model.TestParseIDs", "cmd/iceflowctl.TestMetadataPreflight"]
+    },
+    {
+      "id": "uuid-value-text",
+      "design": "Query engine",
+      "package": "internal/uuidtext",
+      "apis": ["ParseValue"],
+      "planned_consumers": ["service/tableio"],
+      "tests": ["internal/uuidtext.TestParseValue"]
+    },
+    {
+      "id": "catalog-name-components",
+      "design": "Running the catalog-only service",
+      "package": "internal/catalogname",
+      "apis": ["Valid"],
+      "planned_consumers": ["cmd/iceflowctl", "service/authorize", "service/catalog", "service/model"],
+      "tests": ["cmd/iceflowctl.TestTablePage", "cmd/iceflowctl.TestCheckTablePage", "cmd/iceflowctl.TestMetadataPreflight"]
+    },
+    {
+      "id": "local-civil-date",
+      "design": "Query engine",
+      "package": "internal/civildate",
+      "apis": ["Valid", "ValidMicros", "FromUTC", "Parse", "Format", "ParseTimestamp", "FormatTimestamp"],
+      "planned_consumers": ["cmd/iceflowctl", "service/tableio", "service/query/compile", "service/engine/duckdb"],
+      "tests": ["internal/civildate.TestCalendar", "internal/civildate.TestTimestampText", "cmd/iceflowctl.TestTimestampCSV", "service/query/compile.TestLiteralQuery"]
+    },
+    {
+      "id": "flat-parquet-float-bits",
+      "design": "Safe DuckDB adapter",
+      "package": "internal/flatparquet",
+      "apis": ["NewWriter"],
+      "planned_consumers": ["cmd/iceflowctl", "service/tableio"],
+      "tests": ["cmd/iceflowctl.TestParquetFloatBits"]
+    },
+    {
+      "id": "flat-parquet-decimal-coefficient",
+      "design": "Query engine",
+      "package": "internal/flatparquet",
+      "apis": ["Coefficient"],
+      "planned_consumers": ["cmd/iceflowctl", "service/tableio"],
+      "tests": ["cmd/iceflowctl.TestParquetDecimal"]
+    },
+    {
+      "id": "integer-page-ties",
+      "design": "Query engine",
+      "package": "internal/pagetie",
+      "apis": ["IntegerField"],
+      "planned_consumers": ["service/model"],
+      "tests": ["service/model.TestRequestQueryAppendSequence"]
+    },
+    {
+      "id": "query-output-row-bound",
+      "design": "Query engine",
+      "package": "internal/querybound",
+      "apis": ["Rows", "ProjectedCells", "CellChecks", "CellChecks.Check", "CheckSchema"],
+      "planned_consumers": ["service/model", "cmd/iceflowctl"],
+      "tests": ["internal/querybound.TestDistinctRows", "internal/querybound.TestUnmatchedJoinBound", "internal/querybound.TestJoinFanoutBound", "cmd/iceflowctl.TestDerivedReplyBounds", "cmd/iceflowctl.TestJoinedStreamBound", "cmd/iceflowctl.TestAggregateReplyBounds", "service/catalog.TestTableProjectionDelivery", "service/catalog.TestProjectionReadStore", "service/catalog.TestJoinedProjectionStore"]
+    },
+    {
+      "id": "decimal-sum-filter",
+      "design": "Query engine",
+      "package": "internal/decimalsum",
+      "apis": ["Where", "Bound.Fits", "ExcludesAll", "KeepsAll", "NeverNull", "AtMostOneBoolean", "AlwaysUnknown"],
+      "planned_consumers": ["service/query/compile", "internal/querybound"],
+      "tests": ["internal/decimalsum.TestWhere", "internal/decimalsum.TestExcludesAll", "internal/querybound.TestCountInputBound", "internal/querybound.TestCountNullablePredicate", "cmd/iceflowctl.TestProjectionCallValues"]
+    },
+    {
+      "id": "decimal-text-rendering",
+      "design": "Query engine",
+      "package": "internal/decimaltext",
+      "apis": ["Format", "FromWords"],
+      "planned_consumers": ["cmd/iceflowctl", "service/tableio"],
+      "tests": ["cmd/iceflowctl.TestDecimalCSV", "service/tableio.TestReadParquetDecimalPrecision"]
+    },
+    {
+      "id": "decimal-text-input",
+      "design": "Query engine",
+      "package": "internal/decimaltext",
+      "apis": ["Parse", "RepeatedFits", "Words"],
+      "planned_consumers": ["service/tableio", "service/query/compile", "internal/flatparquet", "service/index"],
+      "tests": ["internal/decimaltext.TestParse", "internal/decimaltext.TestRepeatedFits", "cmd/iceflowctl.TestParquetDecimal", "service/index.TestIndexFixedKey"]
+    },
+    {
+      "id": "constructor-dependency-presence",
+      "design": "Application lifecycle",
+      "package": "service/internal/required",
+      "apis": ["Missing"],
+      "planned_consumers": ["service/auth", "service/authorize", "service/catalog", "service/cluster", "service/index", "service/integrity", "service/maintenance", "service/mutation", "service/query", "service/transaction", "service/transport"],
+      "tests": ["service/integrity.TestValidatorNew", "service/maintenance.TestMaintenanceNew", "service/transaction.TestCoordinatorNew"]
+    },
+    {
+      "id": "iceberg-user-field-id",
+      "design": "Frozen protobuf boundary semantics",
+      "package": "service/internal/fieldid",
+      "apis": ["User"],
+      "planned_consumers": ["service/model", "service/catalog", "service/index"],
+      "tests": ["service/catalog.TestSemanticDigest", "service/index.TestIndexFixedKeyFieldID"]
+    },
+    {
+      "id": "configured-network-addresses",
+      "design": "Generation recovery protocol",
+      "package": "service/internal/netaddr",
+      "apis": ["Listener", "Endpoint"],
+      "planned_consumers": ["service/config", "service/cluster"],
+      "tests": ["service/config.TestCheckEndpoint", "service/cluster.TestManagerConfiguration"]
+    },
+    {
+      "id": "caller-driven-admission",
+      "design": "Application lifecycle",
+      "package": "service/internal/admission",
+      "apis": ["New", "Gate", "Gate.Enter", "Gate.Close"],
+      "planned_consumers": ["service/transaction", "service/maintenance", "service/query"],
+      "tests": ["service/transaction.TestCoordinatorShutdown", "service/transaction.TestFreezeRequestShutdown", "service/catalog.TestMaintenanceClose"]
+    },
+    {
+      "id": "disk-reservation-ledger",
+      "design": "Disk reservation ledger",
+      "package": "service/internal/disk",
+      "apis": ["Args", "New", "Ledger", "Ledger.Reserve", "Reservation", "Reservation.Release"],
+      "planned_consumers": [
+        "service", "service/internal/staging", "service/cache", "service/engine/duckdb", "service/transaction",
+        "service/cluster"
+      ],
+      "tests": [
+        "service/internal/disk.TestNew", "service/internal/disk.TestReserve", "service/internal/disk.TestRelease",
+        "service/internal/disk.TestReserveConcurrent"
+      ]
+    },
+    {
+      "id": "staging-file-owner",
+      "design": "Staging file owner",
+      "package": "service/internal/staging",
+      "apis": ["Args", "New", "File", "File.Write", "File.ReadAt", "File.Close"],
+      "planned_consumers": ["service/cache", "service/tableio", "service/transaction"],
+      "tests": [
+        "service/internal/staging.TestNew", "service/internal/staging.TestWrite", "service/internal/staging.TestReadAt",
+        "service/internal/staging.TestClose", "service/internal/staging.TestCloseConcurrent"
+      ]
+    },
+    {
+      "id": "staging-scope-ownership",
+      "design": "Staging scope ownership",
+      "package": "service/internal/staging",
+      "apis": ["ScopeArgs", "NewScope", "Scope", "Scope.NewFile", "Scope.Close"],
+      "planned_consumers": ["service/cache", "service/tableio", "service/transaction"],
+      "tests": [
+        "service/internal/staging.TestNewScope", "service/internal/staging.TestNewFile",
+        "service/internal/staging.TestCloseScope", "service/internal/staging.TestCloseScopeConcurrent"
+      ]
+    },
+    {
+      "id": "staging-file-sealing",
+      "design": "Staging file sealing",
+      "package": "service/internal/staging",
+      "apis": ["Content", "File.Seal", "File.SealWith"],
+      "planned_consumers": ["service/cache", "service/tableio", "service/transaction"],
+      "tests": [
+        "service/internal/staging.TestSeal", "service/internal/staging.TestSealConcurrent",
+        "service/internal/staging.TestSealWith"
+      ]
+    },
+    {
+      "id": "filesystem-space-observation",
+      "design": "Filesystem space observation",
+      "package": "service/internal/staging",
+      "apis": ["Space", "ObserveSpace"],
+      "planned_consumers": [
+        "service", "service/cache", "service/engine/duckdb", "service/transaction", "service/cluster"
+      ],
+      "tests": ["service/internal/staging.TestObserveSpace", "service/internal/staging.TestReportSpace"]
+    },
+    {
+      "id": "catalog-publication",
+      "design": "Catalog API",
+      "package": "service/catalog",
+      "apis": [
+        "New", "NewMetadata", "Metadata.Current", "Metadata.At", "Metadata.AtRecord", "MetadataReader.ReadOutcome", "Catalog.Current", "Catalog.At", "Catalog.Commit", "Catalog.ResolveTransaction",
+        "Store.Current", "Store.At", "Store.AtRecord", "Store.BindDefinitions", "DefinitionBindings", "ConstraintSetDigest", "Store.Authenticate", "Store.ReadOutcome", "Store.Commit", "Store.ResolveTransaction", "Repository.Close", "Store.Close",
+        "EncodeSnapshot", "DecodeSnapshot", "CatalogState.ProjectEdit", "CatalogState.ProjectScanEdit", "CatalogState.ProjectScanPair", "MetadataEdit", "CatalogState.ProjectHeads", "HeadEdits", "MetadataHead", "CatalogState.ProjectIndexEdit", "CatalogState.ProjectIndexedHead", "CatalogState.ProjectRebuiltHead", "RebuiltHead", "IndexEdit", "TableProjection"
+      ],
+      "planned_consumers": ["service", "service/transaction", "service/query", "service/authorize", "service/cluster", "service/integrity"],
+      "tests": [
+        "service/catalog.TestMatchWriterEvidence", "service/catalog.TestCheckDeleteBasis", "service/catalog.TestCheckWriterCommand", "service/catalog.TestProjectEdit", "service/catalog.TestProjectScanEdit", "service/catalog.TestProjectScanPair", "service/catalog.TestProjectHeads", "service/catalog.TestProjectIndexEdit", "service/catalog.TestProjectIndexedHead", "service/catalog.TestProjectRebuiltHead", "service/catalog.TestEncodeSnapshot", "service/catalog.TestEncodeSnapshotWideIntegers",
+        "service/catalog.TestDecodeSnapshot", "service/catalog.TestDecodeSnapshotFixtures",
+        "service/catalog.TestDecodeSnapshotRejectsDigest", "service/catalog.TestSnapshotCodecCeilings",
+        "service/catalog.TestRuntimeNew", "service/catalog.TestRuntimeCurrent", "service/catalog.TestRuntimeAt", "service/catalog.TestMetadataReader", "service/catalog.TestMetadataReadFault", "service/catalog.TestMetadataOutcome", "service/catalog.TestMetadataPublication", "service/catalog.TestMetadataFence", "service/catalog.TestMetadataHeadCommit",
+        "service/catalog.TestLateReadReceipt", "service/catalog.TestReadReceiptProcess",
+        "service/catalog.TestCommit", "service/catalog.TestCommitOutcomeMetrics", "service/catalog.TestCommitStoredRevalidation",
+        "service/catalog.TestCommandContracts", "service/catalog.TestConstraintBinding", "service/catalog.TestBindDefinitions", "service/catalog.TestDeleteTableGrants",
+        "service/catalog.TestRecoveryWindowAtPointer",
+        "service/catalog.TestOutcomeResolve", "service/catalog.TestOutcomeResolveRecheck",
+        "service/catalog.TestOutcomeResolveCloseFailure", "service/catalog.TestOutcomeResolution",
+        "service/catalog.TestOutcomeProven", "service/catalog.TestOutcomeReceivedReason",
+        "service/catalog.TestOutcomeReviewCapture", "service/catalog.TestOutcomeReviewFencedCommit",
+        "service/catalog.TestOutcomeGeminiStaleStatus", "service/catalog.TestOutcomeGeminiFenceProof",
+        "service/catalog.TestRCOutcomeActual", "service/catalog.TestRCOutcomeCanceled",
+        "service/catalog.TestRCOutcomePlanted", "service/catalog.TestRCOutcomeUnfenced",
+        "service/catalog.TestRCPAckLoss", "service/catalog.TestRCPStaleWrite", "service/catalog.TestRCPPointerDelay",
+        "service/catalog.TestRCPAuthExpiry", "service/catalog.TestRCPAuthExpiryResult"
+      ]
+    },
+    {
+      "id": "catalog-dependencies",
+      "design": "Catalog API",
+      "package": "service/catalog",
+      "apis": [
+        "AccessChecker.Authenticate", "AccessChecker.CheckRead", "AccessChecker.CheckExecute",
+        "AccessChecker.CheckAdminister", "SignatureVerifier.VerifySignature", "PublisherChecker.CheckPublisher",
+        "ClosureResolver.Resolve", "StageUnknown", "StageAdmission", "StagePublication", "StageActivation",
+        "RoleUnknown", "RoleData", "RoleIcebergMetadata", "RoleIcebergManifest", "RoleIcebergManifestList",
+        "RoleIndexManifest", "RoleIndexRun", "DecodeIndexRuns", "DeriveIndexKey", "IndexKeyBinding", "Scope.MatchesTableObject", "Scope.DataOutput", "Scope.IcebergOutput", "Scope.IcebergAttempt", "Store.IcebergAttempt", "IcebergAttempt.Output", "IcebergAttempt.IndexOutput", "IndexFile", "IcebergAttempt.Matches", "IcebergAttempt.Inventory", "IcebergAttempt.CheckOutput", "IcebergAttempt.CheckFile", "IcebergReadbackArgs", "Scope.Validate"
+      ],
+      "planned_consumers": ["service", "service/tableio", "service/index"],
+      "tests": [
+        "service/catalog.TestRuntimeNew", "service/catalog.TestRCPAuthExpiry", "service/catalog.TestRCPAuthExpiryResult",
+        "service/index.TestIndexSSTableBinding", "service/index.TestIndexSSTableDescriptor",
+        "service/catalog.TestTerminalEvidenceClosure", "service/catalog.TestRestoreAuthorization", "service/tableio.TestIndexObjects",
+        "service/catalog.TestDataOutput", "service/catalog.TestIcebergOutput", "service/catalog.TestIndexOutput", "service/catalog.TestIcebergAttempt", "service/catalog.TestIcebergInventory", "service/catalog.TestIcebergReadback", "service/catalog.TestStagedDataIntent", "service/catalog.TestInventoryRole"
+      ]
+    },
+    {
+      "id": "catalog-genesis",
+      "design": "Genesis and recovery records",
+      "package": "service/catalog",
+      "apis": ["Repository.Bootstrap", "Store.Bootstrap"],
+      "planned_consumers": ["service", "service/cluster"],
+      "tests": [
+        "service/catalog.TestRuntimeBootstrap", "service/catalog.TestRuntimeBootstrapAbandoned",
+        "service/catalog.TestRuntimeBootstrapAfterExpiry", "service/catalog.TestRuntimeBootstrapConcurrent",
+        "service/catalog.TestRuntimeBootstrapExisting", "service/catalog.TestRuntimeBootstrapResume",
+        "service/catalog.TestRuntimeBootstrapLatePointer", "service/catalog.TestRuntimeBootstrapResendWindow",
+        "service/catalog.TestRuntimeBootstrapWindowEnds", "service/catalog.TestCommandContracts",
+        "service/catalog.TestRecoveryWindowAtPointer"
+      ]
+    },
+    {
+      "id": "catalog-signature-verifier",
+      "design": "Genesis and recovery records",
+      "package": "service/catalog/signature",
+      "apis": ["Algorithm", "New", "Verifier", "Verifier.VerifySignature"],
+      "planned_consumers": ["service"],
+      "tests": [
+        "service/catalog/signature.TestVerifySignature", "service/catalog/signature.TestNew",
+        "service/catalog/signature.TestNewOwnsKeys", "service/config.TestLoadSignatures"
+      ]
+    },
+    {
+      "id": "catalog-control-dispatch",
+      "design": "Blob control objects",
+      "package": "service/catalog",
+      "apis": [
+        "ControlDispatcher.Attach", "ControlClient.Refresh", "ControlClient.Write", "ControlClient.Reconcile",
+        "ControlClient.Close", "ControlIO.Get", "ControlIO.List", "ControlIO.Delete", "ControlIO.AcquireLease",
+        "ControlIO.RenewLease", "ControlIO.ReleaseLease", "ControlUseUnknown", "ControlNewGrowth", "ControlRequired"
+      ],
+      "planned_consumers": ["service"],
+      "tests": [
+        "service/catalog.TestCHCatalogAmbiguousIdentity", "service/catalog.TestCHCatalogBackedRelease",
+        "service/catalog.TestCHCatalogBackedTerminal", "service/catalog.TestCHCatalogBlockedRefresh",
+        "service/catalog.TestCHCatalogExhaustedAttempt", "service/catalog.TestCHCatalogIdentify",
+        "service/catalog.TestCHCatalogReidentify", "service/catalog.TestCHCatalogRepeatedOperation",
+        "service/catalog.TestCHCatalogTerminalDebt"
+      ]
+    },
+    {
+      "id": "catalog-ownership-publication",
+      "design": "Ownership publication",
+      "package": "service/catalog",
+      "apis": ["OwnershipArgs", "Store.PublishOwnership"],
+      "planned_consumers": ["service/cluster"],
+      "tests": [
+        "service/catalog.TestPublishOwnership", "service/catalog.TestPublishOwnershipFaults",
+        "service/catalog.TestPublishOwnershipConcurrent", "service/catalog.TestPublishOwnershipIdentity",
+        "service/catalog.TestPublishOwnershipClose", "service/catalog.TestPinExact", "service/catalog.TestCleanupEnd",
+        "service/cluster.TestPublicationStore"
+      ]
+    },
+    {
+      "id": "catalog-activation-observation",
+      "design": "Activation observation",
+      "package": "service/catalog",
+      "apis": ["ActivationArgs", "BootstrapMember", "Store.CheckActivation", "Store.CheckActivationMembers"],
+      "planned_consumers": ["service/cluster"],
+      "tests": [
+        "service/catalog.TestCheckActivation", "service/catalog.TestCheckActivationSchedules",
+        "service/catalog.TestCheckActivationMembers", "service/catalog.TestCheckActivationMembersSchedules",
+        "service/cluster.TestActivationStore", "service/cluster.TestBootstrapStore"
+      ]
+    },
+    {
+      "id": "durable-admission-and-lifetimes",
+      "design": "Lifetime protection and deletion-fenced GC",
+      "package": "service/catalog",
+      "apis": [
+        "Repository.Identify", "Repository.Lookup", "Repository.Replay", "Repository.Reserve", "Repository.RenewReservation",
+        "Repository.ReleaseReservation", "Repository.Pin", "Repository.PinWriterAt", "Repository.Renew", "Repository.Release",
+        "Repository.RecordUpload", "Repository.Prepare", "Repository.CompleteRead", "Repository.FenceDeletion",
+        "Repository.DiscoverManagedOutputs", "Repository.DiscoverNamespaceOutputs", "Repository.DiscoverTablePrefix", "Repository.DiscoverResultPayloads", "Repository.SealedDeletions", "Repository.CompleteDeletion",
+        "Repository.DiscoverOutputs", "Repository.DiscoverAttemptResult", "Store.DiscoverAttemptResult", "Repository.DiscoverTablePartition", "Repository.DiscoverResultPartition", "Repository.RecentTableNames", "Store.RecentTableNames", "DiscoveryLimit",
+        "Store.Identify", "Store.Lookup", "Store.Replay", "Store.Reserve", "Store.RenewReservation", "Store.ReleaseReservation",
+        "Store.Pin", "Store.PinWriterAt", "Store.PinTableRead", "Store.PinJoinedRead", "JoinedReadSources", "Store.RetireUnstartedRead", "Store.Renew", "Store.Release", "Store.RecordUpload", "Store.RecordUploadOnce", "Store.CheckUploadInventory", "Store.MatchWriterEvidence", "WriterEvidence", "Store.ConfirmIcebergInventory", "IcebergConfirmArgs", "IcebergOutputFile", "Store.ConfirmIndexInventory", "Store.ConfirmIndexedRewrite", "Store.ConfirmRebuiltFiles", "IndexConfirmArgs", "IndexPayload", "IcebergAttempt.CheckIndexedFiles", "IcebergAttempt.CheckRebuiltFiles", "IndexedFiles", "IndexedInventory", "Store.Prepare", "Store.CompleteRead", "Store.CompleteReadForCaller",
+        "OutputDirectory", "Store.DiscoverOutputs", "Store.DiscoverTableOutputs", "Store.DiscoverManagedOutputs", "Store.DiscoverNamespaceOutputs", "Store.DiscoverResultPayloads", "Store.DiscoverResultPartition", "Store.FenceDeletion", "NoCollectible", "Store.SealedDeletions", "Store.CompleteDeletion", "Store.CheckWriterCommand", "WriterCommand", "Store.CheckWriterPlan", "WriterPlanBasis", "Store.CheckDeleteBasis", "DeleteBasis",
+        "Store.DiscoverTablePartition", "Store.DiscoverTablePrefix", "Store.DiscoverNamespacePrefix", "Repository.DiscoverNamespacePrefix", "DeletionFence.CheckShape", "PinUnknown", "PinCursor", "PinDurableRead", "PinWriter"
+      ],
+      "planned_consumers": ["service/transaction", "service/query", "service/maintenance", "service/index"],
+      "tests": [
+        "service/catalog.TestRuntimeIdentify", "service/catalog.TestRCIdentifyExisting",
+        "service/catalog.TestRuntimeReserve", "service/catalog.TestRuntimeReserveQueue",
+        "service/catalog.TestRuntimeReserveLateWrite", "service/catalog.TestRuntimeRenewReservation",
+        "service/catalog.TestRuntimeReleaseReservation", "service/catalog.TestRuntimeReservationHandoff",
+        "service/catalog.TestRuntimeReservationClaim", "service/catalog.TestRuntimeRenewReservationBracket",
+        "service/catalog.TestRuntimeReserveClosingExpiry", "service/catalog.TestPinTicketFacts",
+        "service/catalog.TestRuntimeReserveUnconfirmedRelease", "service/catalog.TestRuntimeReserveLateReturn",
+        "service/catalog.TestRCPReservation",
+        "service/catalog.TestRuntimePinAbandon", "service/catalog.TestRuntimePinCapacity",
+        "service/catalog.TestRuntimePinHistory", "service/catalog.TestRuntimePinPointerChange", "service/catalog.TestPinRepeatedObject", "service/catalog.TestPinTableReadExact", "service/catalog.TestPinJoinedRead", "service/catalog.TestRetireUnstartedRead",
+        "service/catalog.TestRuntimePinQuotaAbandon", "service/catalog.TestRuntimePinSkew", "service/catalog.TestDeletePlanWriterPin",
+        "service/catalog.TestDeletePlanInterrupted", "service/catalog.TestDeleteWriterBindings", "service/catalog.TestPinExact",
+        "service/catalog.TestRecordUpload", "service/catalog.TestRecordUploadOnce", "service/catalog.TestConfirmIndexInventory", "service/catalog.TestConfirmIndexedRewrite",
+        "service/catalog.TestPrepare", "service/catalog.TestPrepareRetry", "service/catalog.TestCommandContracts",
+        "service/catalog.TestConstraintBinding",
+        "service/catalog.TestRCPRetentionClock",
+        "service/catalog.TestCompleteRead", "service/catalog.TestCompleteReadRace", "service/catalog.TestRCPResultInterval",
+        "service/catalog.TestLookup", "service/catalog.TestLookupAdminCapture", "service/catalog.TestLookupFailureDetail",
+        "service/catalog.TestLookupReadRoot", "service/catalog.TestRCLookupNoData",
+        "service/catalog.TestReleaseCloseFailure", "service/catalog.TestTerminalEvidenceClosure",
+        "service/catalog.TestTerminalEvidenceUnpin",
+        "service/catalog.TestClockCalibrate", "service/catalog.TestClockLeaseStop", "service/catalog.TestDispatchLeaseReceipt",
+        "service/catalog.TestGateReceipt", "service/catalog.TestGateAbsence", "service/catalog.TestClockProof",
+        "service/catalog.TestClockRate", "service/catalog.TestSectionLive",
+        "service/catalog.TestHistoryAdvance", "service/catalog.TestHistoryAdvanceStable",
+        "service/catalog.TestHistoryCaptureOutOfOrder", "service/catalog.TestHistoryCaptureSection",
+        "service/catalog.TestHistoryCoverEnd", "service/catalog.TestHistoryFrontierFork",
+        "service/catalog.TestHistoryFrontierGate", "service/catalog.TestHistoryFrontierPin",
+        "service/catalog.TestHistoryFrontierRoot",
+        "service/catalog.TestGCCompleteDeletion", "service/catalog.TestGCCompleteDeletionAbsence", "service/catalog.TestGCCompleteDeletionLeaseSpent",
+        "service/catalog.TestGCFenceAmbiguousSeal", "service/catalog.TestGCFenceDeletion", "service/catalog.TestGCCandidateListing", "service/catalog.TestGCDiscoverOutputs", "service/catalog.TestGCDiscoverTableSweep", "service/catalog.TestGCDiscoverManagedSweep", "service/catalog.TestGCDiscoverResultPayloads", "service/catalog.TestGCDiscoverResultPartition",
+        "service/catalog.TestGCFencePointerMoved", "service/catalog.TestGCFenceResolvedHistory", "service/catalog.TestGCFenceIndexHistory", "service/catalog.TestGCResultExpired",
+        "service/catalog.TestGCResultForged", "service/catalog.TestGCReviewCompleteProgress", "service/catalog.TestMaintenanceCollectNamespacePrefix",
+        "service/catalog.TestGCReviewGraceOverflow", "service/catalog.TestGCReviewTerminalEvidence",
+        "service/catalog.TestGCSealAdmission", "service/catalog.TestGCSealedDeletions", "service/catalog.TestGCRecoveryRoots",
+        "service/catalog.TestGCRecoveryRevision", "service/catalog.TestGCSealRevision",
+        "service/catalog.TestGCWorkerDeadline", "service/catalog.TestGCWorkerRenewal"
+      ]
+    },
+    {
+      "id": "authentication-routing",
+      "design": "Authentication",
+      "package": "service/auth",
+      "apis": [
+        "New", "Provider.Name", "Provider.CanHandle", "Provider.Authenticate", "Authenticator.Authenticate",
+        "Router.Authenticate", "WithPrincipal", "Principal"
+      ],
+      "planned_consumers": ["service/transport", "service", "service/query", "service/mutation"],
+      "tests": [
+        "service/auth.TestNew", "service/auth.TestNewCanceled", "service/auth.TestNewOwnsRegistry", "service/auth.TestAuthenticate",
+        "service/auth.TestPrincipalBinding"
+      ]
+    },
+    {
+      "id": "entra",
+      "design": "Microsoft managed identity",
+      "package": "service/auth/entra",
+      "apis": ["Option", "WithClient", "New", "Issuer.Validate", "Provider.Name", "Provider.CanHandle", "Provider.Authenticate"],
+      "planned_consumers": ["service", "service/auth", "service/config"],
+      "tests": [
+        "service/auth/entra.TestNew", "service/auth/entra.TestNewOwnsClient", "service/auth/entra.TestNewLastOptionWins",
+        "service/auth/entra.TestCanHandle",
+        "service/auth/entra.TestAuthenticate", "service/auth/entra.TestDiscovery", "service/auth/entra.TestKeyCache",
+        "service/auth/entra.TestTrustIsolation", "service/auth/entra.TestSharedRefresh", "service/auth/entra.TestRefreshDeadline",
+        "service/auth/entra.TestDelayedRefresh", "service/auth/entra.TestSharedStaleRefresh", "service/auth/entra.TestNoSecrets"
+      ]
+    },
+    {
+      "id": "current-authorization",
+      "design": "Delegated capabilities and administrative authority",
+      "package": "service/authorize",
+      "apis": [
+        "New", "Policy.Read", "Policy.Write", "Policy.Administrator", "Policy.ListTables", "Policy.Inspect", "Policy.Grants", "NewAccess",
+        "Policy.ReadTable", "TableSelection", "Policy.InspectSnapshot", "Policy.ResolveOwner",
+        "Access.Authenticate", "Access.CheckRead", "Access.CheckExecute", "Access.CheckAdminister"
+      ],
+      "planned_consumers": ["service", "service/query", "service/transaction"],
+      "tests": [
+        "service/authorize.TestNew", "service/authorize.TestReadUsesCurrentStableIdentity", "service/authorize.TestReadSourceSet", "service/authorize.TestWrite",
+        "service/authorize.TestWriteUsesCurrentGrants", "service/authorize.TestAdministrator", "service/authorize.TestInspect",
+        "service/authorize.TestGrants", "service/authorize.TestNewAccess", "service/authorize.TestNewOwnsAdministrators",
+        "service/authorize.TestAuthenticate", "service/authorize.TestCheckExecute",
+        "service/authorize.TestCheckAdminister", "service/catalog.TestRestoreAuthorization", "service/catalog.TestDeleteTableGrants"
+      ]
+    },
+    {
+      "id": "ownership-and-recovery",
+      "design": "Generation recovery protocol",
+      "package": "service/cluster",
+      "apis": [
+        "New", "Manager.Owner", "Manager.Admit", "Manager.Recheck", "Manager.Members",
+        "Manager.Add", "Manager.Drain", "Manager.Remove", "Manager.Recover", "Manager.Close"
+      ],
+      "planned_consumers": ["service", "service/transaction", "service/init"],
+      "tests": ["service/cluster.TestManagerConfiguration"]
+    },
+    {
+      "id": "identity-dispatch-slot",
+      "design": "Blob control objects",
+      "package": "proto/dispatch",
+      "apis": ["IdentitySlot", "IdentityCreate", "InitialStatusCreate", "ScopeCells", "CellAllocation"],
+      "planned_consumers": ["service/catalog"],
+      "tests": ["service/catalog.TestIdentitySlotRestart", "service/catalog.TestStatusSlotRestart", "service/catalog.TestSlotRetirement",
+        "service/catalog.TestScopeCellsRestart", "service/catalog.TestScopeCellsRace", "service/catalog.TestScopeCellsSettle",
+        "service/catalog.TestScopeCellsRecover", "service/catalog.TestScopeCellsCorruption", "service/catalog.TestIdentityDomainAdmission",
+        "service/catalog.TestIdentityClientClose", "service/catalog.TestScopeBalance",
+        "service/catalog.TestControlInventory", "service/catalog.TestIdleInventory", "service/catalog.TestGrantListingEvidence", "service/catalog.TestIdentityWrite",
+        "service/catalog.TestIdentityStore", "service/catalog.TestSlotAmbiguousWire", "service/catalog.TestPendingCellBinding",
+        "service/catalog.TestPendingLimits", "service/catalog.TestCountedGrowth", "service/catalog.TestPoolOperationID",
+        "service/catalog.TestInspectFirst", "service/catalog.TestFirstAttemptDispatch", "service/catalog.TestLateFirstAttempt", "service/catalog.TestBoundedControlBytesDigest", "service/catalog.TestDispatchAttachment", "service/catalog.TestCursorRootsDispatch", "service/catalog.TestCursorStore",
+        "service/catalog.TestManifestAllocation", "service/catalog.TestCursorTicketOrder", "service/catalog.TestCursorReceiptContention",
+        "service/catalog.TestReservationReceiptContention", "service/catalog.TestReceiptRefusal", "service/catalog.TestCursorBorrowStore", "service/catalog.TestCursorRenewalSelector",
+        "service/catalog.TestCursorReleaseRevisions", "service/catalog.TestMixedRegistryRevisions", "service/catalog.TestColdCursorReleaseRevision", "service/catalog.TestCursorFinalRevisionHistory",
+        "service/catalog.TestCursorRenewalFunding", "service/catalog.TestCacheRuntimeDispatcher", "service/catalog.TestTicketRenewalStore",
+        "service/catalog.TestTicketFinalRevision", "service/catalog.TestTicketFinalRevisionHistory",
+        "service/catalog.TestFirstAttemptOperationID", "service/catalog.TestWriterCreateOperationID", "service/catalog.TestTicketInstallOperationID", "service/catalog.TestTicketRenewalOperationID", "service/catalog.TestTicketRenewalIDRace",
+        "service/catalog.TestReadStartOperationID", "service/catalog.TestCursorOperationID", "service/catalog.TestHandoffRevisionRoom", "service/catalog.TestTicketReaderReleaseRoom",
+        "service/catalog.TestDurableReadStore", "service/catalog.TestReadStatusStore", "service/catalog.TestReadResultStore", "service/catalog.TestReadOutputOperationID",
+        "service/catalog.TestControlWriterWork", "service/catalog.TestControlWriterRegistration", "service/catalog.TestWriterCandidate", "service/catalog.TestWriterInsertion", "service/catalog.TestWriterAdmissionStatus", "service/catalog.TestWriterStatusStore", "service/catalog.TestWriterPinCuts", "service/catalog.TestWriterStatusFence", "service/catalog.TestWriterRegistryRoom", "service/catalog.TestWriterCleanupBounds", "service/catalog.TestWriterCleanupStore", "service/catalog.TestWriterTerminalRoom", "service/catalog.TestWriterIdentityProof", "service/catalog.TestCursorRegistryAlias", "service/catalog.TestCursorIntentMode", "service/catalog.TestManifestIdentityRecovery",
+        "service/catalog.TestWriterTerminalProjection", "service/catalog.TestTerminalReceiptBytes", "service/catalog.TestTerminalRootBytes", "service/catalog.TestPendingWriter", "service/catalog.TestPendingWriterSchedules", "service/catalog.TestOutcomeIdentitySource",
+        "service/catalog.TestWriterTerminalObservation", "service/catalog.TestWriterTerminalRead", "service/catalog.TestCompareBody", "service/catalog.TestCompareBodyOverrun", "service/catalog.TestCompareBodyAllocation", "service/catalog.TestCanceledBodyAllocation", "service/catalog.TestReplaceReadback", "service/catalog.TestCreateReadback", "service/catalog.TestCreatePendingCancellation", "service/catalog.TestWriterTerminalCuts", "service/catalog.TestWriterCleanupCuts", "service/catalog.TestWriterCleanupObservation",
+        "service/catalog.TestWriterResolverTicketClear", "service/catalog.TestRetainedWriter", "service/catalog.TestWriterTargetsFit", "service/catalog.TestCompareWriterTargets", "service/catalog.TestWriterTargetIdentity",
+        "service/catalog.TestCompletionSize", "service/catalog.TestCompletionSizeAllocation", "service/catalog.TestWriterHistoryBytes", "service/catalog.TestWriterHistoryNesting", "service/catalog.TestWriterHistoryV1Load", "service/catalog.TestProviderWireVersion", "service/catalog.TestSlotObservation", "service/catalog.TestSlotReadClose",
+        "service/catalog.TestWriterIntentIssuer", "service/catalog.TestControlWriterRestart", "service/catalog.TestControlWriterHandoff",
+        "service/catalog.TestHandoffPredecessor", "service/catalog.TestObservePendingClear", "service/catalog.TestReconcileFirstTarget",
+        "service/catalog.TestHandoffPredecessorMismatchOrder",
+        "service/catalog.TestClearOperationID", "service/catalog.TestClearBudget",
+        "service/catalog.TestEnrollHandoffClear", "service/catalog.TestEnrollHandoffClearContention",
+        "service/catalog.TestEnrollHandoffClearRecovery", "service/catalog.TestEnrollHandoffClearReceiptGap",
+        "service/catalog.TestClearFundingModel", "service/catalog.TestStandingClearReserve",
+        "service/catalog.TestClearFormatBoundary", "service/catalog.TestClearEncodingRoom", "service/catalog.TestClearReserveWire",
+        "service/catalog.TestRootConfirmationRoom", "service/catalog.TestClearSettlementCAS", "service/catalog.TestClearSettlementVersion", "service/catalog.TestTicketReadVersion", "service/catalog.TestCursorSettlementVersion", "service/catalog.TestPendingClearAdmission",
+        "service/catalog.TestClearVersionCut", "service/catalog.TestCellVersionCut", "service/catalog.TestProviderScalarRange", "service/catalog.TestLateClearEnrollment", "service/catalog.TestSuccessorInstallOutcome", "service/catalog.TestSuccessorLaneContention", "service/catalog.TestLateSuccessorInstall", "service/catalog.TestClearHistoryRecovery", "service/catalog.TestTicketRenewalLineage", "service/catalog.TestHandoffStatusVersion", "service/catalog.TestReadCompletionVersion",
+        "service/catalog.TestLateIdentityRecovery", "service/catalog.TestBoundIdentityRecovery", "service/catalog.TestColdProvisionRace",
+        "service/catalog.TestBoundNonIdentityGrowth", "service/catalog.TestPoolRoom", "service/catalog.TestCanonicalPoolTopology", "service/catalog.TestCanonicalPoolBinding",
+        "service/catalog.TestCanonicalPoolAliases", "service/catalog.TestCanonicalProviderNames", "service/catalog.TestCanonicalBind",
+        "service/catalog.TestCanonicalAttachment", "service/catalog.TestCanonicalAttachmentForgery", "service/catalog.TestCanonicalView",
+        "service/catalog.TestCanonicalViewForgery", "service/catalog.TestCanonicalReadCleanup", "service/catalog.TestCellReadFault",
+        "service/catalog.TestIdentityReadFault", "service/catalog.TestInventoryCutModel"]
+    },
+    {
+      "id": "ownership-raft-wire",
+      "design": "Raft ownership adapter",
+      "package": "proto/raft",
+      "apis": ["Command", "Snapshot", "Status"],
+      "planned_consumers": ["service/cluster"],
+      "tests": [
+        "service/cluster.TestStateMachineUpdate", "service/cluster.TestStateMachineHistory",
+        "service/cluster.TestStateMachineLookup", "service/cluster.TestStateMachineSaveSnapshot",
+        "service/cluster.TestStateMachineRecoverFromSnapshot", "service/cluster.TestStateMachineRecoverFailure",
+        "service/cluster.TestResultError", "service/cluster.TestRaftClientPropose", "service/cluster.TestRaftClientRead",
+        "service/cluster.TestRaftClientOwnership"
+      ]
+    },
+    {
+      "id": "immutable-cache",
+      "design": "Versioned write-through hot cache",
+      "package": "service/cache",
+      "apis": ["New", "Cache.Get", "Cache.GetLocation", "Cache.Publish", "Cache.Evict", "Cache.Close", "Handle.Reader", "Handle.Size", "Handle.Close"],
+      "planned_consumers": ["service/index", "service/tableio", "service"],
+      "tests": [
+        "service/cache.TestNew", "service/cache.TestCacheCalls", "service/cache.TestCacheServe", "service/cache.TestCacheLookupMetrics",
+        "service/cache.TestCacheEvictionMetrics",
+        "service/cache.TestCacheHeld", "service/cache.TestCacheDeliver", "service/cache.TestCacheHandleContext", "service/cache.TestCacheCover",
+        "service/cache.TestCacheProducers", "service/cache.TestCacheClose", "service/cache.TestCacheCloseHeld",
+        "service/cache.TestCacheDuplicate", "service/cache.TestCachePublish", "service/cache.TestCacheEvict",
+        "service/cache.TestCacheCleanupRetry", "service/cache.TestCacheSpill", "service/cache.TestCacheSealScratch",
+        "service/cache.TestModelCacheHandoff", "service/cache.TestModelCacheHandoffCounterexample",
+        "service/catalog.TestCacheRuntimeGet", "service/catalog.TestCacheRuntimeHandoff",
+        "service/catalog.TestCacheRuntimeLastRoot", "service/catalog.TestCacheRuntimeHeld"
+      ]
+    },
+    {
+      "id": "catalog-read-root-protection",
+      "design": "Read roots and borrows",
+      "package": "service/catalog",
+      "apis": [
+        "Store.Protect", "ReadRoot.Scope", "ReadRoot.Borrow", "ReadRoot.BorrowLocation", "ReadRoot.Close", "ReadBorrow.Object", "ReadBorrow.Context",
+        "ReadBorrow.Live", "ReadBorrow.Check", "ReadBorrow.Close", "ReadRoot.BorrowPage", "PageLease", "PageLease.Check", "PageLease.Context", "PageLease.Close", "PageLease.StoredExpiry"
+      ],
+      "planned_consumers": ["service/cache", "service/query", "service/transaction"],
+      "tests": [
+        "service/catalog.TestProtect", "service/catalog.TestProtectedMetadataRead", "service/catalog.TestProtectedDeleteCapture", "service/catalog.TestReadRootBorrow", "service/catalog.TestReadRootBorrowBound", "service/catalog.TestReadRootPage", "service/catalog.TestReadRootRequestContext", "service/catalog.TestReadRootSourceFreePage",
+        "service/catalog.TestReadRootExpiry", "service/catalog.TestReadRootClose",
+        "service/catalog.TestReadRootZero", "service/catalog.TestCacheRuntimeGet", "service/catalog.TestCacheRuntimeHandoff",
+        "service/catalog.TestCacheRuntimeLastRoot", "service/catalog.TestCacheRuntimeHeld"
+      ]
+    },
+    {
+      "id": "constraint-indexes",
+      "design": "Immutable constraint indexes",
+      "package": "service/index",
+      "apis": ["New", "Manager.Build", "Manager.BuildAt", "BuildAtArgs", "Manager.Probe", "Manager.Verify", "Manager.CountAt", "Manager.CountsAt", "VerifyArgs", "BuildLocalBaseline", "BaselineArgs", "Baseline", "Baseline.Files", "Baseline.CountLocal", "Baseline.Confirm", "Baseline.Recheck", "Baseline.CheckImage", "BaselineRead", "StoredCheck", "CheckStored"],
+      "planned_consumers": ["service/integrity", "service/transaction", "service"],
+      "tests": ["service/index.TestIndexNew", "service/index.TestIndexSSTableDescriptor"]
+    },
+    {
+      "id": "safe-sql-builder",
+      "design": "Safe DuckDB adapter",
+      "package": "service/db/duckdbx",
+      "apis": ["Builder"],
+      "planned_consumers": ["service/query/compile"],
+      "tests": ["service/engine.TestStatementValidate"]
+    },
+    {
+      "id": "engine-boundary",
+      "design": "Go binding boundary",
+      "package": "service/engine",
+      "apis": [
+        "Statement.Validate", "Factory.Open", "Factory.Close", "Session.Query", "Session.Export",
+        "Session.Close", "Rows.Schema", "Rows.Next", "Rows.Close"
+      ],
+      "planned_consumers": ["service/query", "service/mutation", "service/integrity"],
+      "tests": ["service/engine.TestStatementValidate"]
+    },
+    {
+      "id": "duckdb-lifecycle",
+      "design": "DuckDB lifecycle",
+      "package": "service/engine/duckdb",
+      "apis": ["New", "Factory.Open", "Factory.Close"],
+      "planned_consumers": ["service", "service/engine"],
+      "tests": ["service/engine/duckdb.TestFactoryConfiguration"]
+    },
+    {
+      "id": "source-free-projection",
+      "design": "Go binding boundary",
+      "package": "service/engine/duckdb",
+      "apis": ["Project", "ProjectArgs", "ProjectRows", "ProjectWindow", "RowsProject", "ProjectTable", "CountCheck", "CheckInput", "RejectLocalViolation", "RejectPrimaryNullViolation", "RejectForeignViolation", "ForeignInput", "RejectRestrictedDelete", "RestrictDeleteInput", "RejectRestrictedSelfDelete", "SelfDeleteInput", "RejectRestrictedUpdate", "RestrictUpdateInput", "RejectRestrictedSelfUpdate", "SelfUpdateInput", "ReadDeleteEdges", "DeleteEdgesInput", "DeleteEdge", "ReadUpdateEdges", "CascadeEdgesInput", "CascadeEdge", "ReadDeleteMarks", "DeleteMarksInput", "ReadUpdateCandidate", "UpdateCandidateInput"],
+      "planned_consumers": ["service", "service/mutation", "service/query", "service/integrity", "service/maintenance"],
+      "tests": ["service/engine/duckdb.TestProjectionCell", "service/engine/duckdb.TestProjectionPayload", "service/engine/duckdb.TestNativeTextFault", "service/engine/duckdb.TestObservedCount", "service/engine/duckdb.TestCountDelivery", "service/engine/duckdb.TestCountCheckCleanup", "service/engine/duckdb.TestCountCheckDependencies", "service/engine/duckdb.TestRejectLocalViolation", "service/engine/duckdb.TestRejectForeignViolation", "service/engine/duckdb.TestScanUpdateCandidate"]
+    },
+    {
+      "id": "iceberg-io",
+      "design": "Table Operations",
+      "package": "service/tableio",
+      "apis": ["New", "NewClosureResolver", "WithClosureBudget", "ClosureOption", "BuildCompactionMetadata", "BuildFlatCompaction", "ReadFlatCompaction", "FlatCompactionArgs", "Manager.RecheckCompaction", "Manager.ReadSchema", "Manager.OpenFlatBatch", "Manager.OpenFlatTable", "Manager.PreviewAddColumn", "Manager.PreviewAddMetadata", "AddColumnArgs", "Manager.PreviewRenameMetadata", "RenameColumnArgs", "Manager.PreviewPromoteMetadata", "PromoteColumnArgs", "Manager.PreviewDropMetadata", "DropColumnArgs",
+        "ClosureSource.Get", "Manager.ReadRewriteTable", "Manager.ReadRewriteRows", "Manager.ReadFlatRows", "FlatLayout.CheckMetadataSize", "Manager.CaptureProjection", "ReadProjectionImage", "ReadProjectionImageRows", "ReadFlatImageRows", "CheckRestoreObjects", "ReadFlatRestore", "Manager.ReadIndexRows", "IndexRowsRead",
+        "Manager.WalkFlatFiles", "Manager.WalkFlatGroups", "FlatFileVisit", "Manager.PreviewRenameOverlay", "RenameOverlayArgs", "Manager.PreviewReorderMetadata", "ReorderColumnArgs", "Manager.ReadExpirationCandidates", "Manager.PreviewExpiration", "Manager.RecheckExpiration", "ExpirationPolicy", "CheckRestoreRegistries", "RestoreVersion", "BuildRestoreMetadata", "BuildEvolvedRestore", "ReadEvolvedRestore", "BuildFlatRestore", "FlatRestoreArgs", "Manager.ReadFlatTable", "Manager.ReadFlatPair", "Manager.ReadProjectionPair", "Manager.ReadFlatIndex", "FlatIndex", "Manager.CaptureFlat", "Manager.CaptureCompaction", "ReadFlatImage", "ReadFlatOverwrite", "ReadFlatOverwriteFrom", "BuildOverwriteMetadata", "BuildFlatReplacement", "StageFlatParquet", "FlatLayout", "FlatLayout.DataSnapshot", "FlatTable.StagePartition", "FlatTable.StagePartitions", "FlatPartitionFile", "FlatPartitionFile.Columns", "FlatColumnMetrics", "Manager.Scan", "Manager.Prepare", "Manager.Restore", "Manager.Expire", "Manager.ValidateSchema"],
+      "planned_consumers": ["service", "service/query", "service/mutation", "service/transaction", "service/maintenance", "service/index"],
+      "tests": ["service/tableio.TestTableIOProviders", "service/tableio.TestAddMetadataTime", "service/tableio.TestAddMetadataAllocation", "service/tableio.TestRenameMetadata", "service/tableio.TestPromoteMetadata", "service/tableio.TestBuildRestoreMetadata", "service/tableio.TestRestoreRegistries", "service/tableio.TestExpirationCandidates", "service/tableio.TestExpirationCandidatesChild", "service/catalog.TestProtectedMetadataRead", "service/catalog.TestReadRootResolvedManifest",
+        "service/tableio.TestDropMetadata", "service.TestDescribeTable", "service/tableio.TestClosureBudget", "service/tableio.TestResolve", "service/catalog.TestNativeRecoveryPoint", "service/tableio.TestReadParquet", "service/tableio.TestFlatColumnMetricsTruncation",
+        "service/tableio.TestFlatUserFieldID", "service/tableio.TestStageFlatParquet", "service/tableio.TestStageParquetFixedSlots", "service/tableio.TestStagePartition", "service/tableio.TestStagePartitions", "service/tableio.TestFlatColumnMetrics", "service/tableio.TestFlatColumnMetricsNaNs", "service/tableio.TestCapturedPartitionLayout", "service/tableio.TestReadFlatImage", "service/tableio.TestCaptureFlat", "service/tableio.TestReadFlatOverwrite", "service/tableio.TestOverwriteHistory", "service/tableio.TestOverwriteFileSort", "service/tableio.TestOverwriteStatistics", "service/tableio.TestBuildOverwriteMetadata", "service/tableio.TestValidateSchema", "service/tableio.TestColumnWatermark",
+        "service/tableio.TestWatermarkSpelling", "service/tableio.TestSequenceWatermark", "service/tableio.TestSnapshotParents"]
+    },
+    {
+      "id": "typed-compiler",
+      "design": "Query request",
+      "package": "service/query/compile",
+      "apis": ["New", "Compiler.Query", "Compiler.Rows", "Compiler.WindowRows", "Compiler.Mutation", "Compiler.Check", "Compiler.CheckRows", "Compiler.LocalRuleRows", "Compiler.NotNullRows", "Compiler.UniqueRows", "Compiler.PrimaryKeyRows", "Compiler.PrimaryKeyNullRows", "Compiler.ForeignKeyRows", "Compiler.RestrictDeleteRows", "Compiler.RestrictUpdateRows", "Compiler.SelfRestrictDeleteRows", "Compiler.SelfRestrictUpdateRows", "Compiler.CascadeDeleteEdges", "Compiler.CascadeUpdateEdges", "Compiler.DeleteMarks", "DeleteMarksArgs", "Compiler.UpdateCandidate", "UpdateCandidateArgs"],
+      "planned_consumers": ["service/query", "service/mutation", "service/integrity", "service/engine/duckdb"],
+      "tests": ["service/query/compile.TestQueryBindsLiteralsAndFieldIdentities", "service/query/compile.TestLiteralQuery", "service/query/compile.TestPredicateQuery", "service/query/compile.TestCountQuery", "service/query/compile.TestCheckBinding", "service/query/compile.TestStoredCheck", "service/query/compile.TestCheckRows", "service/query/compile.TestCandidateNulls", "service/query/compile.TestUniqueRows", "service/query/compile.TestCheckStrings", "service/query/compile.TestForeignRows", "service/query/compile.TestLocalRuleRows", "service/query/compile.TestJoinRows", "service/query/compile.TestUpdateCandidate"]
+    },
+    {
+      "id": "foreign-definition-binding",
+      "design": "Integrity Constraints",
+      "package": "service/internal/constraintbind",
+      "apis": ["Lookup", "Stored", "BindForeignKey", "BindMergeKey", "ForeignKeyPair", "ForeignBinding"],
+      "planned_consumers": ["service/integrity", "service/query/compile"],
+      "tests": ["service/integrity.TestBindForeignKey", "service/query/compile.TestForeignRows"]
+    },
+    {
+      "id": "merge-target-key",
+      "design": "Merge",
+      "package": "service/integrity",
+      "apis": ["BindMergeKey", "PreviewIsolatedMerge", "MergePreviewArgs", "MergePreview", "MergePreview.Rows", "MergePreview.BuildReplacement",
+        "PlanMerge", "PlanScanMerge", "MergePlanArgs", "MergePlan", "MergePlan.AdmitWriter", "MergeWriter", "MergeWriter.Pinned",
+        "MergeRead", "MergeStaging", "MergeWriter.Build", "MergeBuild",
+        "ValidatedRewrite", "ValidatedRewrite.ConfirmStored", "ValidatedRewrite.PrepareStored"],
+      "planned_consumers": ["service/mutation"],
+      "tests": ["service/integrity.TestBindMergeKey", "service/catalog.TestMergeWriter"]
+    },
+    {
+      "id": "merge-request-shape",
+      "design": "Merge",
+      "package": "service/model",
+      "apis": ["Request.SingleInlineMerge", "Request.SingleQueryMerge", "Request.SelectMerge", "MergeSelection"],
+      "planned_consumers": ["service/integrity"],
+      "tests": ["service/model.TestFreezeRequest", "service/model.TestSelectMerge", "service/catalog.TestMergeWriter"]
+    },
+    {
+      "id": "merge-source-keys",
+      "design": "Merge",
+      "package": "service/query/compile",
+      "apis": ["Compiler.MergeSourceKeys", "Compiler.MergeMatches", "Compiler.MergeChoices", "MergeChoiceArgs"],
+      "planned_consumers": ["service/engine/duckdb"],
+      "tests": ["service/query/compile.TestMergeSourceKeys", "service/query/compile.TestMergeChoiceBounds"]
+    },
+    {
+      "id": "merge-source-check",
+      "design": "Merge",
+      "package": "service/engine/duckdb",
+      "apis": ["CheckMergeSource", "MatchMergeSource", "ReadMergeCandidate", "MergeInput"],
+      "planned_consumers": ["service/mutation"],
+      "tests": ["service/engine/duckdb.TestCheckMergeSource"]
+    },
+    {
+      "id": "integrity-and-cascades",
+      "design": "Integrity Constraints",
+      "package": "service/integrity",
+      "apis": ["New", "BindForeignKey", "ForeignKeyPair", "StatementCheck", "ModeOverrides", "RowObligation", "CheckLocalRows", "CheckForeignRows", "CheckPrimaryNulls", "CheckDeferred", "SelfCascadeDeletes", "SelfCascadeInput", "CascadeDeleteMasks", "DeleteImagesInput", "DeleteImage", "DeleteLink", "SelectSnapshotDeletes", "SnapshotDeleteInput", "DeleteRelation", "DeleteSelectionLimits", "DeleteRule", "DeleteSelection", "CheckSnapshotDelete", "CheckRequestDelete", "DeleteObservation", "DeleteObservation.RecheckDeferred", "DeferredDeleteInput", "PreviewRequestDelete", "DeletePreview", "DeletePreview.Changed", "DeletePreview.CheckSurvivors", "DeletePreview.CheckReplacements", "DeletePreview.ReplacementOutputs", "DeleteReplacement", "DeleteOutputArgs", "DeleteRows",
+        "DeletePlan.Preview", "DeletePreviewArgs",
+        "PlanRestore", "PlanScanRestore", "RestorePlanArgs", "RestorePlan", "RestorePlan.Base", "RestorePlan.Execution", "RestorePlan.PinWriter", "WriterPinArgs",
+        "PlanMaintenance", "MaintenancePlanArgs", "MaintenancePlan", "MaintenancePlan.AdmitWriter", "MaintenanceWriter", "MaintenanceWriter.Pinned", "MaintenanceRead", "MaintenanceWriter.RecheckCompaction", "MaintenanceWriter.BindCompaction", "CompactionBuild", "CompactionBuild.DeclareOutputs", "CompactionBuild.Validate", "ValidatedCompaction", "ValidatedMaintenance",
+        "MaintenanceWriter.BuildExpiration", "ExpirationBuild", "ExpirationBuild.File", "ExpirationBuild.Recheck", "ExpirationBuild.DeclareOutput", "ExpirationBuild.Validate",
+        "PlanSchemaEdit", "SchemaPlanArgs", "SchemaPlan", "SchemaPlan.AdmitWriter", "SchemaWriter", "SchemaWriter.Pinned", "SchemaWriter.Preview", "SchemaPreviewArgs",
+        "SchemaWriter.Build", "SchemaBuild", "SchemaBuild.File", "SchemaBuild.Inventory", "SchemaBuild.DeclareOutput", "SchemaBuild.ConfirmInventory",
+        "SchemaCandidate", "SchemaBuild.RecheckCandidate", "SchemaCompute", "SchemaBuild.CheckBindings",
+        "SchemaBuild.Validate", "ValidatedSchema", "ValidatedSchema.ConfirmStored", "ValidatedSchema.PrepareStored",
+        "RestorePlan.AdmitWriter", "RestoreWriter", "RestoreWriter.Pinned", "RestoreWriter.CheckRows", "RestoreCheckArgs", "RestoreWriter.Build", "RestoreBuildArgs", "RestoreBuild", "RestoreBuild.Inventory", "RestoreBuild.CheckDeclarations", "RestoreBuild.DeclareOutputs", "RestoreBuild.ConfirmInventory",
+        "RestoreBuild.ReadbackCandidate", "RestoreBuild.RecheckCandidate", "RestoreCandidate", "RestoreBuild.Validate", "ValidatedRestore", "ValidatedRestore.ConfirmStored", "ValidatedRestore.PrepareStored", "BindRestoreRequest", "RestoreBinding", "DiscoverRestoreRules", "RestoreRuleArgs", "RestoreForeignRule", "RestoreRules", "CheckRestoreRows", "RestoreRowsArgs", "RestoreImage",
+        "RequestUpdateTables", "UpdateSourceArgs", "UpdateTables", "PreviewSelfUpdate", "PreviewChildUpdate", "PreviewParentUpdate",
+        "PreviewCascadeStep", "PreviewCheckedCascadeStep", "PreviewSelfCascadeStep", "PreviewRecursiveSelfUpdate", "PreviewFinalSelfUpdate", "RecursiveCascadeArgs", "CascadeStepArgs", "CascadeStep",
+        "PlanCascadePair", "CascadePlan", "CascadePlan.AdmitWriter", "CascadeWriter", "CascadeWriter.Pinned", "CascadeWriter.Preview", "CascadeWriter.Build", "CascadeImages", "CascadeImages.DeclareOutputs", "CascadeImages.ConfirmInventory", "CascadeImages.Validate",
+        "PlanPairUpdates", "PlanScanPairUpdates", "PlanPairDeletes", "PlanScanPairDeletes", "PlanPairMixed", "PlanScanPairMixed", "PlanPairQueryAppend", "PlanScanPairQueryAppend", "PairUpdatePlan", "PairUpdatePlan.AdmitWriter", "PairUpdateWriter", "PairUpdateWriter.Pinned", "PairUpdateWriter.Preview", "PairUpdateWriter.Build",
+        "PlanPairInlineAppend", "PlanScanPairInlineAppend",
+        "PairUpdateWriter.BuildFiles", "PairUpdateFiles", "PairUpdateFiles.DeclareOutputs", "PairUpdateFiles.ConfirmInventory", "PairUpdateFiles.Validate", "PreviewPairMixed",
+        "DeletePlan.AdmitWriter", "DeleteWriter", "DeleteWriter.Pinned", "DeleteWriter.Build",
+        "DeleteBuild.ReadbackInventory", "DeleteBuild.DeclareOutputs", "DeleteBuild.CheckDeclarations", "DeleteObjectGet",
+        "DeleteBuild.ReadbackCandidate", "DeleteBuild.RecheckCandidate", "DeleteBuild.ValidationInputs", "DeleteValidationInputs", "DeleteBuild.Validate", "ValidatedDelete", "ValidatedDelete.ConfirmStored", "ValidatedDelete.PrepareStored", "DeleteCandidate",
+        "PlanIsolatedUpdate", "PlanScanUpdate", "PlanSelfUpdate", "PlanScanSelfUpdate", "PlanChildUpdate", "PlanParentUpdate", "PlanScanChildUpdate", "PlanScanParentUpdate", "PlanSelfCascadeUpdate", "PlanScanSelfCascadeUpdate", "UpdatePlanArgs", "UpdatePlan", "UpdatePlan.AdmitWriter", "UpdateWriter", "UpdateWriter.Pinned", "UpdateWriter.Build", "RewriteRead", "RewriteStaging", "RewriteBuild", "RewriteBuild.Files", "RewriteBuild.DeclareOutputs", "RewriteBuild.Validate", "RewriteBuild.BuildIndex", "RewriteBuild.DeclareIndexed", "RewriteBuild.ValidateIndexed", "RewriteIndexArgs",
+        "RewriteBuild.DeclareIndexes", "RewriteIndexes", "PreviewProtectedUpdate", "PreviewIsolatedUpdate", "PreviewPairUpdates", "PreviewUpdateSequence", "PlanUpdateSequence", "PlanMixedSequence", "PlanDeleteSequence", "PlanAppendSequence", "PlanQueryAppendSequence", "PlanScanUpdateSequence", "PlanScanMixedSequence", "PlanScanDeleteSequence", "PlanScanAppendSequence", "PlanScanQueryAppendSequence", "UpdateRuleLimits", "UpdatePreviewArgs", "UpdatePreview", "UpdatePreview.Selection", "UpdatePreview.Rows", "UpdatePreview.BuildReplacement", "UpdateBuildArgs",
+        "DeletePreview.CheckDeferredSurvivors", "PreviewCheckArgs", "RequestDeleteSources", "RequestDeleteTables", "DeleteTables", "DeleteSourceArgs", "PlanSingleDelete", "DeletePlanArgs", "DeletePlan", "DeletePlan.Base", "DeletePlan.Execution", "DeletePlan.PinWriter", "DeleteWriterArgs", "CaptureRequestDelete", "DeleteCaptureArgs", "PreviewProtectedDelete", "CapturedDeletePreview", "CapturedDeletePreview.BuildReplacements", "DeleteBuildArgs", "DeleteBuild", "DeletePreview.ReadbackOutputs", "DeletePreview.ReadbackInventory", "DeleteReadbackArgs", "Validator.Plan", "Validator.Cascade", "Validator.Immediate", "Validator.Final", "Validator.SetMode"],
+      "planned_consumers": ["service/transaction", "service"],
+      "tests": ["service/integrity.TestValidatorPlan", "service/integrity.TestValidatorPlanPair", "service/integrity.TestValidatorPlanMixed", "service/integrity.TestValidatorPlanRead", "service/integrity.TestValidatorPlanAppend", "service/catalog.TestPairUpdateAdmission", "service/catalog.TestCascadePairAdmission", "service/catalog.TestUpdateWriterRefusal", "service/catalog.TestMaintenanceWriter", "service/catalog.TestSchemaWriter", "service/catalog.TestPlanRestore", "service/catalog.TestRestoreWriterPin", "service/integrity.TestBindRestoreRequest", "service/integrity.TestDiscoverRestoreRules", "service/integrity.TestUpdateRuleIsolation", "service/integrity.TestUpdateDirectLinks", "service/integrity.TestRequestUpdateTables", "service/integrity.TestUpdatePairProfiles", "service/integrity.TestUpdateCascadeAssign",
+        "service/integrity.TestValidatorPlanQueryAppend", "service/integrity.TestValidatorPlanMerge", "service/integrity.TestValidatorPlanSchema",
+        "service/integrity.TestDeleteValidationTarget", "service/integrity.TestDeleteCandidateRefusals", "service/integrity.TestBindForeignKey", "service/integrity.TestStatementCheck", "service/integrity.TestStatementSelection", "service/integrity.TestDeleteClosure", "service/integrity.TestSelfCascadeInput", "service/integrity.TestDeleteImagesInput", "service/integrity.TestDiscoverDelete", "service/integrity.TestRequestDeleteSources", "service/integrity.TestRequestDeleteTables", "service/catalog.TestDeleteTableGrants", "service/catalog.TestDeletePlanHeadAdvance", "service/catalog.TestDeleteWriterBindings", "service/catalog.TestDeletePlanWriterPin", "service/integrity.TestCaptureRequestDelete", "service/integrity.TestDiscoveryRefusals", "service/integrity.TestSnapshotDeleteWithoutCascade", "service/integrity.TestDeleteReplacements"]
+    },
+    {
+      "id": "atomic-execution",
+      "design": "Atomic typed transaction RPC",
+      "package": "service/transaction",
+      "apis": [
+        "New", "Coordinator.FreezeRequest", "Coordinator.Execute", "Coordinator.Lookup", "Coordinator.Resolve", "Coordinator.ReplaceGrants",
+        "Coordinator.Maintain", "Coordinator.Shutdown", "Executor.Run", "Compact", "Expire", "RunProjectionRead", "ProjectionRead", "TableInput", "JoinedInput"
+      ],
+      "planned_consumers": ["service/mutation", "service/maintenance", "service"],
+      "tests": ["service/transaction.TestLookupNeverInitiatesExecution", "service/transaction.TestResolvePreservesIndeterminate", "service/transaction.TestCoordinatorNew", "service/transaction.TestCoordinatorShutdown", "service/transaction.TestCoordinatorResolutionDeadline", "service/transaction.TestCoordinatorRequestLimits",
+        "service/transaction.TestCoordinatorMaintain", "service/catalog.TestProjectionReadStore", "service/catalog.TestCommandReplay", "service/catalog.TestGrantReplay", "service/catalog.TestProjectionReplayCaller", "service/catalog.TestTableProjectionDelivery", "service/catalog.TestJoinedProjectionStore"]
+    },
+    {
+      "id": "mutation-entry",
+      "design": "Table Operations",
+      "package": "service/mutation",
+      "apis": ["New", "Service.Execute", "Service.Lookup", "Service.Coordinator", "Service.Shutdown"],
+      "planned_consumers": ["service"],
+      "tests": ["service/catalog.TestMutationReplay"]
+    },
+    {
+      "id": "live-cursors",
+      "design": "Live read cursor API",
+      "package": "service/query",
+      "apis": [
+        "New", "Manager.Open", "Manager.Fetch", "Manager.Close", "Manager.Stream", "Manager.Shutdown",
+        "PageReaderArgs", "PageReader", "NewPageReader", "NewBatchPageReader", "NewWindowPageReader", "PageReader.Fetch",
+        "FlatPageArgs", "FlatPages", "OpenFlatPages", "FlatPages.Fetch", "FlatPages.Close",
+        "FlatPagePool", "NewFlatPagePool", "FlatPagePool.Open", "FlatPagePool.Issue", "FlatPagePool.Fetch",
+        "FlatPagePool.CloseHandle", "FlatPagePool.CloseIssuer", "FlatPagePool.Reap", "FlatPagePool.RunReaper",
+        "FlatOpening", "FlatPagePool.IssueWithMetadata", "FlatProjection", "FlatPagePool.IssueRequest", "FlatRequestArgs", "FlatRequestArgs.Stream"
+      ],
+      "planned_consumers": ["service"],
+      "tests": ["service/query.TestManagerNew", "service/query.TestManagerRequest", "service/query.TestManagerOpening", "service/query.TestManagerControl", "service/query.TestManagerShutdown", "service/query.TestPageWindowReplay", "service/query.TestPageWindowBounds", "service/query.TestPageWindowSchema", "service/query.TestPageWindowBusy", "service/query.TestPageWindowFailedAdvance", "service/query.TestFlatIdle", "service/query.TestFlatLifetime", "service/catalog.TestProtectedPageReplay", "service/catalog.TestProtectedPageExpiry", "service/catalog.TestProtectedPageClose", "service/catalog.TestProtectedPageBatch"]
+    },
+    {
+      "id": "maintenance-and-retention",
+      "design": "Maintenance",
+      "package": "service/maintenance",
+      "apis": ["New", "Manager.Run", "Manager.RunPeriodic", "Manager.RunResultPartitions", "Manager.RunCatalogPartitions", "Manager.RunHistoryPartitions", "Manager.ResumeSealed", "Manager.Sweep", "Manager.CollectNamespace", "Manager.CollectNamespacePrefix", "Manager.CollectTablePrefix", "Manager.CollectAttempt", "Manager.CollectAttemptResult", "Manager.CollectTablePartition", "Manager.CollectResultPartition", "Manager.StepTable", "Manager.StepResults", "Manager.Close", "Manager.Compact", "Manager.Expire", "PreviewCompaction", "CompactionPreviewArgs"],
+      "planned_consumers": ["service", "service/init"],
+      "tests": ["service/catalog.TestGCDiscoverTablePartition", "service/catalog.TestMaintenanceCollectNamespace", "service/catalog.TestMaintenanceCollectNamespacePrefix", "service/catalog.TestMaintenanceCollectTablePrefix", "service/catalog.TestMaintenanceCollectPartition", "service/catalog.TestMaintenanceCollectAttempt", "service/catalog.TestMaintenanceAttemptResult", "service/catalog.TestMaintenancePartitionSteps", "service/catalog.TestMaintenanceResumeSealed", "service/catalog.TestMaintenanceResultWalk", "service/catalog.TestMaintenanceCatalogWalk", "service/catalog.TestMaintenanceHistoryWalk", "service/catalog.TestMaintenanceSweep", "service/catalog.TestMaintenanceSweepInterrupted", "service/catalog.TestMaintenanceClose", "service/catalog.TestMaintenancePeriodic"]
+    },
+    {
+      "id": "application",
+      "design": "Package Design",
+      "package": "service",
+      "apis": [
+        "New", "NewCatalogOnly", "NewCatalogHeadObserver", "NewMetadataFrontend", "NewProjectionFrontend", "ProjectionFrontendArgs",
+        "Application.Authenticator", "Application.ListTables", "Application.DescribeTable",
+        "Application.InspectSnapshot", "Application.OpenCursor", "Application.FetchCursor", "Application.CloseCursor",
+        "Application.ExecuteQuery", "Application.ExecuteTransaction", "Application.GetTransactionResult", "Application.GetTransactionOutcome",
+        "Application.InspectAccess", "Application.ResolveOwner", "Application.ListMembers", "Application.AddMember",
+        "Application.DrainMember", "Application.RemoveMember", "Application.GetGrants", "Application.ReplaceGrants",
+        "Application.RunMaintenance"
+      ],
+      "planned_consumers": ["service/init", "service/transport"],
+      "tests": ["service.TestEnter", "service.TestLifecycleMisuse", "service.TestListTables",
+        "service.TestDescribeTable", "service.TestInspectSnapshot", "service.TestResolveOwner", "service.TestCatalogOnlyRefusals",
+        "service/catalog.TestMetadataRPC"]
+    },
+    {
+      "id": "application-lifecycle",
+      "design": "Application lifecycle",
+      "package": "service",
+      "apis": ["Application.Shutdown"],
+      "planned_consumers": ["service/init"],
+      "tests": [
+        "service.TestLifecycleMisuse", "service.TestEnter", "service.TestShutdown", "service.TestShutdownCalls",
+        "service.TestShutdownShared", "service.TestShutdownFrontends", "service.TestClosePartial",
+        "service.TestShutdownAdmission"
+      ]
+    },
+    {
+      "id": "authenticated-transport",
+      "design": "gRPC API",
+      "package": "service/transport",
+      "apis": ["New", "Server.Serve", "Server.PublicAddress", "Server.StopAdmission", "Server.Close"],
+      "planned_consumers": ["service/init", "proto", "proto/admin"],
+      "tests": [
+        "service/transport.TestNew", "service/transport.TestAuthentication", "service/transport.TestRegisteredServices",
+        "service/transport.TestCanceledCall", "service/transport.TestInterceptors", "service/transport.TestCredential",
+        "service/transport.TestGetTransactionResult", "service/transport.TestReceipt", "service/transport.TestMembers", "service/transport.TestServe", "service/transport.TestStopAdmission", "service/transport.TestRPCMetrics",
+        "service/transport.TestServeEnds", "service/transport.TestServeFailureBeforeClose", "service/transport.TestServeBind", "service/transport.TestPublicAddress",
+        "service/transport.TestCloseDuringBind", "service/transport.TestLifecycleMisuse", "service/transport.TestCloseCancels"
+      ]
+    },
+    {
+      "id": "public-wire-contract",
+      "design": "gRPC API",
+      "package": "proto",
+      "apis": [
+        "CatalogServiceServer.ListTables", "CatalogServiceServer.DescribeTable", "CatalogServiceServer.InspectSnapshot",
+        "QueryServiceServer.OpenCursor", "QueryServiceServer.FetchCursor", "QueryServiceServer.CloseCursor",
+        "QueryServiceServer.ExecuteQuery", "TransactionServiceServer.ExecuteTransaction",
+        "TransactionServiceServer.GetTransactionResult", "AccessServiceServer.InspectAccess", "OwnerServiceServer.ResolveOwner",
+        "Operation_Create", "Operation_Drop", "Operation_Append", "Operation_Update", "Operation_Delete",
+        "Operation_Merge", "Operation_Evolve", "Operation_AddConstraint", "Operation_DropConstraint",
+        "Operation_ConstraintMode", "Operation_Restore", "Operation_Query"
+      ],
+      "planned_consumers": ["service/transport", "service/model", "client"],
+      "tests": ["service/model.TestFreezeRequest", "service/transport.TestPublicEndpoint"]
+    },
+    {
+      "id": "admin-wire-contract",
+      "design": "gRPC API",
+      "package": "proto/admin",
+      "apis": [
+        "ClusterServiceServer.ListMembers", "ClusterServiceServer.AddMember", "ClusterServiceServer.DrainMember",
+        "ClusterServiceServer.RemoveMember", "AccessAdminServiceServer.GetGrants", "AccessAdminServiceServer.ReplaceGrants"
+      ],
+      "planned_consumers": ["service/transport", "service/cluster", "service/authorize", "client/admin"],
+      "tests": ["service/transport.TestAdminEndpoint"]
+    },
+    {
+      "id": "persisted-result-wire",
+      "design": "Persisted protobuf results",
+      "package": "proto/storage",
+      "apis": ["ResultPayload"],
+      "planned_consumers": ["service/catalog"],
+      "tests": ["service/catalog.TestResultPayload", "service/catalog.TestResultPayloadBudget", "service/catalog.TestPersistedFixtures"]
+    },
+    {
+      "id": "persisted-record-wire",
+      "design": "Persisted format v1",
+      "package": "proto/storage",
+      "apis": ["CurrentRecord", "SnapshotRecord", "IdentityRecord", "StatusRecord", "IntentRecord", "UploadIntentRecord", "InventoryRecord", "ValidationRecord", "ProposalRecord", "LifetimesRecord", "RootsRecord", "AuthorizationRecord", "GenerationRecord", "GenesisValidationRecord", "CandidatesRecord", "SweepRecord", "IndexManifestRecord"],
+      "planned_consumers": ["service/catalog"],
+      "tests": [
+        "service/catalog.TestPersistedFixtures", "service/catalog.TestPersistedInvalidRecords",
+        "service/catalog.TestPersistedGraphTampering", "service/catalog.TestRecordGoldens",
+        "service/catalog.TestRecordInvalid", "service/catalog.TestRecordRules", "service/catalog.TestRecordUploadRecords",
+        "service/catalog.TestRecordLateCancel", "service/catalog.TestRecordPointerBudget",
+        "service/catalog.TestRecordCeilings", "service/catalog.TestRecordPackedRuns", "service/catalog.TestRecordRawSize"
+      ]
+    },
+    {
+      "id": "persisted-semantic-preimages",
+      "design": "Hash projections and reference order",
+      "package": "proto/storage",
+      "apis": ["TransactionIdentityPreimage", "RequestPreimage", "ProposalPreimage", "MemberSetPreimage", "ConstraintDefinitionPreimage", "ConstraintSetPreimage", "ConstraintGraphPreimage", "IndexDescriptorsPreimage", "TableStatePreimage", "KeySchemaPreimage", "AuthorizationBody"],
+      "planned_consumers": ["service/catalog"],
+      "tests": [
+        "service/catalog.TestPersistedCPB1", "service/catalog.TestPersistedSemanticHashes",
+        "service/catalog.TestPersistedFixtures", "service/catalog.TestCPB1", "service/catalog.TestCPB1SharedName",
+        "service/catalog.TestSemanticDigest"
+      ]
+    },
+    {
+      "id": "go-client",
+      "design": "Go clients",
+      "package": "client",
+      "apis": [
+        "New", "Iceflow.ListTables", "Iceflow.DescribeTable", "Iceflow.InspectSnapshot",
+        "Iceflow.OpenCursor", "Iceflow.FetchCursor", "Iceflow.CloseCursor", "Iceflow.ExecuteQuery",
+        "Iceflow.ExecuteTransaction", "Iceflow.GetTransactionResult", "Iceflow.InspectAccess",
+        "Iceflow.ResolveOwner", "QueryStream.Recv", "QueryStream.Close"
+      ],
+      "planned_consumers": [],
+      "tests": ["client.TestNew", "client.TestResolveOwner", "client.TestOpenCursor", "client.TestFetchCursor", "client.TestCloseCursor", "client.TestExecuteTransaction", "client.TestGetTransactionResult", "client.TestExecuteQuery"]
+    },
+    {
+      "id": "go-admin-client",
+      "design": "Go clients",
+      "package": "client/admin",
+      "apis": [
+        "New", "Client.ListMembers", "Client.AddMember", "Client.DrainMember",
+        "Client.RemoveMember", "Client.GetGrants", "Client.ReplaceGrants"
+      ],
+      "planned_consumers": [],
+      "tests": ["client/admin.TestNew", "client/admin.TestReplaceGrants"]
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+from { table { table { namespace: "sales" name: "items" } } }
+select { label: "surviving_id" expression { column { field_id: 1 } } }
+select { label: "uuid" expression { literal { type { primitive: PRIMITIVE_TYPE_UUID } uuid: "\200abcdefghijklmno" } } }
+select { label: "same_bytes" expression { literal { type { primitive: PRIMITIVE_TYPE_BINARY } binary: "\200abcdefghijklmno" } } }
+select { label: "zero_uuid" expression { literal { type { primitive: PRIMITIVE_TYPE_UUID } uuid: "\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000" } } }
+select { label: "null_uuid" expression { literal { type { primitive: PRIMITIVE_TYPE_UUID } null {} } } }
+order_by { expression { column { field_id: 1 } } direction: DIRECTION_ASCENDING }
+limit: 1

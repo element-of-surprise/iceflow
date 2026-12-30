@@ -1,0 +1,21 @@
+from { table { table { namespace: "sales" name: "items" } } }
+select { label: "mixed_rows" expression { call { function: FUNCTION_COUNT } } }
+select { label: "with_single" expression { call { function: FUNCTION_COUNT arguments { column { field_id: 1 } } } } }
+filter {
+  call {
+    function: FUNCTION_AND
+    arguments { call {
+      function: FUNCTION_OR
+      arguments { call { function: FUNCTION_IS_NULL arguments { column { field_id: 1 } } } }
+      arguments { call { function: FUNCTION_IS_NULL arguments { column { field_id: 2 } } } }
+    } }
+    arguments { call {
+      function: FUNCTION_NOT
+      arguments { call {
+        function: FUNCTION_AND
+        arguments { call { function: FUNCTION_IS_NULL arguments { column { field_id: 1 } } } }
+        arguments { call { function: FUNCTION_IS_NULL arguments { column { field_id: 2 } } } }
+      } }
+    } }
+  }
+}
